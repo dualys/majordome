@@ -27,12 +27,26 @@
   font-family: var(--display);
   font-size: 2rem;
   font-weight: 700;
-  color: #1a1304;
+  color: #8c5a00;
   background: radial-gradient(circle at 30% 25%, #f7e3a1, #b8892b 70%);
   box-shadow:
     0 0 0 3px var(--bg),
     0 0 0 4px var(--gold-dim),
     0 8px 24px rgb(212 175 55 / 25%);
+}
+
+.seal-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.seal-night {
+  color: #fff1b8;
+  background: radial-gradient(circle at 30% 25%, #35426f, #171d3a 75%);
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 4px #646d9b,
+    0 8px 24px rgb(91 112 190 / 30%);
 }
 
 h1 {
@@ -216,7 +230,7 @@ button {
   font: inherit;
   font-size: 0.95rem;
   color: var(--text);
-  background: rgb(7 11 24 / 70%);
+  background: rgb(5 9 23 / 70%);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 0.65rem 0.9rem;
@@ -313,7 +327,7 @@ button.ghost {
   gap: 1rem;
   padding: 0.75rem;
   border-radius: 14px;
-  background: rgb(7 11 24 / 45%);
+  background: rgb(5 9 23 / 45%);
   border: 1px solid var(--border);
 }
 

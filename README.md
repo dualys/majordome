@@ -1,6 +1,7 @@
-# Majordome
+# Alfred le Majordome
 
-Interface web du majordome personnel Intendant, développée avec React et Vite.
+Interface web d'Alfred, le majordome personnel d'Intendant, développée avec
+React et Vite.
 
 ## Développement
 

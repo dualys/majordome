@@ -5,11 +5,11 @@
 @import '@fontsource-variable/inter';
 
 :root {
-  --bg: #070b18;
-  --panel: #0f1735;
-  --panel-2: #0a1029;
-  --border: #25305c;
-  --track: #1b2547;
+  --bg: #05091a;
+  --panel: #0d1633;
+  --panel-2: #080f27;
+  --border: #202c52;
+  --track: #172140;
   --gold: #e0bd5a;
   --gold-dim: #8a6d24;
   --crimson: #d9626b;
@@ -26,7 +26,7 @@ body {
   min-height: 100vh;
   color: var(--text);
   background:
-    radial-gradient(ellipse at 15% 0%, rgb(46 62 130 / 35%), transparent 55%),
+    radial-gradient(ellipse at 15% 0%, rgb(40 57 125 / 30%), transparent 55%),
     radial-gradient(ellipse at 100% 100%, rgb(212 175 55 / 8%), transparent 45%),
     var(--bg);
   background-attachment: fixed;

@@ -1,6 +1,6 @@
 {
   "name": "majordome",
-  "description": "Interface web du majordome personnel Intendant.",
+  "description": "Interface web d'Alfred, le majordome personnel Intendant.",
   "private": true,
   "version": "0.0.0",
   "type": "module",

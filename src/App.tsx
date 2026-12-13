@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from 'react'
 import './App.css'
 import { Calendar } from './components/Calendar'
 import { ProjectCards } from './components/ProjectCards'
@@ -17,7 +23,18 @@ import {
   type Task,
 } from './lib'
 
+function subscribeToClock(onChange: () => void) {
+  const interval = window.setInterval(onChange, 60_000)
+  return () => window.clearInterval(interval)
+}
+
+function getIsDaytime() {
+  const hour = new Date().getHours()
+  return hour >= 6 && hour < 18
+}
+
 function App() {
+  const isDaytime = useSyncExternalStore(subscribeToClock, getIsDaytime)
   const [briefing, setBriefing] = useState<Briefing | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -140,18 +157,40 @@ function App() {
     <main className="hall">
       <GoldGradient />
       <header className="masthead">
-        <div className="seal" aria-hidden="true">
-          M
+        <div
+          className={`seal${isDaytime ? '' : ' seal-night'}`}
+          role="img"
+          aria-label={isDaytime ? 'Soleil de jour' : 'Lune de nuit'}
+        >
+          {isDaytime ? (
+            <svg className="seal-icon" viewBox="0 0 32 32" aria-hidden="true">
+              <circle cx="16" cy="16" r="6" fill="currentColor" />
+              <path
+                d="M16 2v3m0 22v3M2 16h3m22 0h3M6.1 6.1l2.1 2.1m15.6 15.6 2.1 2.1m0-19.8-2.1 2.1M8.2 23.8l-2.1 2.1"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth="2.4"
+              />
+            </svg>
+          ) : (
+            <svg className="seal-icon" viewBox="0 0 32 32" aria-hidden="true">
+              <path
+                d="M22.5 4.5a12 12 0 1 0 5 20.5A13 13 0 0 1 22.5 4.5Z"
+                fill="currentColor"
+              />
+            </svg>
+          )}
         </div>
         <div>
-          <h1>Majordome</h1>
+          <h1>Alfred</h1>
           <p className="motto">
             {new Date().toLocaleDateString('fr-FR', {
               weekday: 'long',
               day: 'numeric',
               month: 'long',
             })}{' '}
-            · à votre service
+            · le majordome, à votre service
           </p>
         </div>
       </header>
