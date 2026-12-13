@@ -1,0 +1,37 @@
+@import '@fontsource/cormorant-garamond/500.css';
+@import '@fontsource/cormorant-garamond/600.css';
+@import '@fontsource/cormorant-garamond/600-italic.css';
+@import '@fontsource/cormorant-garamond/700.css';
+@import '@fontsource-variable/inter';
+
+:root {
+  --bg: #070b18;
+  --panel: #0f1735;
+  --panel-2: #0a1029;
+  --border: #25305c;
+  --track: #1b2547;
+  --gold: #e0bd5a;
+  --gold-dim: #8a6d24;
+  --crimson: #d9626b;
+  --text: #ece7d5;
+  --muted: #9a9fb5;
+  --display: 'Cormorant Garamond', Georgia, serif;
+  --ui: 'Inter Variable', system-ui, sans-serif;
+  color-scheme: dark;
+  font-family: var(--ui);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 15% 0%, rgb(46 62 130 / 35%), transparent 55%),
+    radial-gradient(ellipse at 100% 100%, rgb(212 175 55 / 8%), transparent 45%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+#root {
+  min-height: 100vh;
+}

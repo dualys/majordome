@@ -1,0 +1,10 @@
+#!/usr/bin/env node
+
+import { fileURLToPath } from 'node:url'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const server = await createServer({ root })
+
+await server.listen()
+server.printUrls()
