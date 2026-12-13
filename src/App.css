@@ -415,3 +415,26 @@ button.ghost {
 .cal-list {
   margin-top: 0.75rem;
 }
+
+.settings {
+  display: grid;
+  gap: 1rem;
+}
+
+.switch,
+.field {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.switch {
+  justify-content: flex-start;
+}
+
+.switch input {
+  accent-color: var(--gold);
+  width: 1.1rem;
+  height: 1.1rem;
+}

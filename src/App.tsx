@@ -11,6 +11,8 @@ import {
   isOverdue,
   PRIORITIES,
   type Briefing,
+  type Memory,
+  type Settings,
   type Project,
   type Task,
 } from './lib'
@@ -19,6 +21,8 @@ function App() {
   const [briefing, setBriefing] = useState<Briefing | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [memories, setMemories] = useState<Memory[]>([])
+  const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [dueDate, setDueDate] = useState('')
@@ -30,11 +34,15 @@ function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [b, t, p] = await Promise.all([
+      const [b, t, p, m, st] = await Promise.all([
         api<Briefing>('/briefing'),
         api<Task[]>('/tasks'),
         api<Project[]>('/projects'),
+        api<Memory[]>('/memories'),
+        api<Settings>('/settings'),
       ])
+      setMemories(m)
+      setSettings(st)
       setBriefing(b)
       setTasks(t)
       setProjects(p)
@@ -104,6 +112,12 @@ function App() {
       })
       setNewProject('')
     })
+  }
+
+  function changeSettings(change: Partial<Settings>) {
+    void run(() =>
+      api('/settings', { method: 'PATCH', body: JSON.stringify(change) }),
+    )
   }
 
   function setStatus(id: number, status: string) {
@@ -236,6 +250,61 @@ function App() {
                   <button type="button" className="ghost" onClick={() => setStatus(task.id, 'done')}>
                     Accompli
                   </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <div className="grid">
+        <section className="card">
+          <h2>Rappels</h2>
+          {settings && (
+            <div className="settings">
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={settings.night_notifications_enabled}
+                  onChange={(e) =>
+                    changeSettings({ night_notifications_enabled: e.target.checked })
+                  }
+                />
+                <span>Me rappeler aussi la nuit (22 h – 7 h)</span>
+              </label>
+              <label className="field">
+                <span>Au moins entre deux rappels</span>
+                <select
+                  value={settings.min_interval_minutes}
+                  onChange={(e) =>
+                    changeSettings({ min_interval_minutes: Number(e.target.value) })
+                  }
+                >
+                  {[15, 30, 60, 120, 240].map((minutes) => (
+                    <option key={minutes} value={minutes}>
+                      {minutes < 60 ? `${minutes} minutes` : `${minutes / 60} h`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="muted">
+                Je choisis moi-même le bon moment, sans jamais vous harceler.
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section className="card">
+          <h2>Ma mémoire</h2>
+          {memories.length === 0 ? (
+            <p className="muted">
+              Rien encore. Dites-moi : « souviens-toi que… ».
+            </p>
+          ) : (
+            <ul className="tasks">
+              {memories.slice(0, 6).map((m) => (
+                <li key={m.id}>
+                  <span>{m.content}</span>
                 </li>
               ))}
             </ul>

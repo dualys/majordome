@@ -15,6 +15,13 @@ export type Briefing = {
   tasks: { id: number; title: string; project: string | null; score: number }[]
 }
 
+export type Memory = { id: number; content: string; created_at: string }
+
+export type Settings = {
+  night_notifications_enabled: boolean
+  min_interval_minutes: number
+}
+
 export const PRIORITIES = ['Basse', 'Normale', 'Haute', 'Pressante']
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {

@@ -15,7 +15,7 @@ général `http://localhost:5173`.
 
 Les requêtes vers `/api` sont transmises à l'API Intendant sur
 `http://127.0.0.1:1914`, sans modifier leur chemin. Démarrez séparément le
-serveur Intendant avec sa clé Gemini ; sa route de vérification est
+serveur Intendant (`cargo run`) ; sa route de vérification est
 `/api/health`. Les requêtes échoueront si le serveur n'est pas démarré.
 Le port 1914 évoque le début de la Première Guerre mondiale, un tournant dans
 le déclin du service domestique traditionnel.
