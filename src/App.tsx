@@ -12,6 +12,7 @@ import { GoldGradient, Ring } from './components/Ring'
 import { WeekChart } from './components/WeekChart'
 import {
   api,
+  dayKey,
   formatDate,
   isActive,
   isOverdue,
@@ -21,6 +22,7 @@ import {
   type Settings,
   type Project,
   type Task,
+  type TaskStatus,
 } from './lib'
 
 function subscribeToClock(onChange: () => void) {
@@ -45,6 +47,11 @@ function App() {
   const [dueDate, setDueDate] = useState('')
   const [priority, setPriority] = useState(1)
   const [projectId, setProjectId] = useState('')
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDueDate, setEditDueDate] = useState('')
+  const [editPriority, setEditPriority] = useState(1)
+  const [editProjectId, setEditProjectId] = useState('')
   const [newProject, setNewProject] = useState('')
   const [message, setMessage] = useState('')
   const [reply, setReply] = useState<string | null>(null)
@@ -137,10 +144,63 @@ function App() {
     )
   }
 
-  function setStatus(id: number, status: string) {
+  function setStatus(id: number, status: TaskStatus) {
     void run(() =>
       api(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
     )
+  }
+
+  function editTask(task: Task) {
+    setEditingTaskId(task.id)
+    setEditTitle(task.title)
+    setEditDueDate(task.due_at ? dayKey(new Date(task.due_at)) : '')
+    setEditPriority(task.priority)
+    setEditProjectId(task.project_id === null ? '' : String(task.project_id))
+  }
+
+  function saveTask(event: FormEvent, id: number) {
+    event.preventDefault()
+    if (!editTitle.trim()) {
+      setError('Un ouvrage doit avoir un titre.')
+      return
+    }
+    void run(async () => {
+      await api(`/tasks/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          priority: editPriority,
+          project_id: editProjectId ? Number(editProjectId) : null,
+          due_at: editDueDate
+            ? new Date(`${editDueDate}T18:00:00`).toISOString()
+            : null,
+        }),
+      })
+      setEditingTaskId(null)
+    })
+  }
+
+  function postponeTask(task: Task) {
+    const due = task.due_at ? new Date(task.due_at) : new Date()
+    due.setDate(due.getDate() + 1)
+    due.setHours(18, 0, 0, 0)
+    void run(() =>
+      api(`/tasks/${task.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ due_at: due.toISOString() }),
+      }),
+    )
+  }
+
+  function deleteTask(task: Task) {
+    if (
+      !window.confirm(
+        `Supprimer définitivement « ${task.title} » ? Ses rappels associés seront aussi supprimés.`,
+      )
+    ) {
+      return
+    }
+    void run(() => api(`/tasks/${task.id}`, { method: 'DELETE' }))
   }
 
   const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name
@@ -148,6 +208,8 @@ function App() {
   const active = tasks
     .filter(isActive)
     .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+  const completedTasks = tasks.filter((task) => task.status === 'done')
+  const cancelledTasks = tasks.filter((task) => task.status === 'cancelled')
   const counted = tasks.filter((t) => t.status !== 'cancelled')
   const done = counted.filter((t) => t.status === 'done').length
   const ratio = counted.length ? done / counted.length : 0
@@ -274,24 +336,201 @@ function App() {
             <ul className="tasks">
               {active.map((task) => (
                 <li key={task.id}>
-                  <div>
-                    <strong>{task.title}</strong>
-                    <span className={`muted${isOverdue(task) ? ' warn' : ''}`}>
-                      {[
-                        projectName(task.project_id),
-                        formatDate(task.due_at),
-                        PRIORITIES[task.priority],
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
-                  </div>
-                  <button type="button" className="ghost" onClick={() => setStatus(task.id, 'done')}>
-                    Accompli
-                  </button>
+                  {editingTaskId === task.id ? (
+                    <form
+                      className="task-edit-form"
+                      onSubmit={(event) => saveTask(event, task.id)}
+                    >
+                      <label className="task-field task-title-field">
+                        <span>Intitulé</span>
+                        <input
+                          required
+                          value={editTitle}
+                          onChange={(event) => setEditTitle(event.target.value)}
+                        />
+                      </label>
+                      <label className="task-field">
+                        <span>Échéance</span>
+                        <input
+                          type="date"
+                          value={editDueDate}
+                          onChange={(event) => setEditDueDate(event.target.value)}
+                        />
+                      </label>
+                      <label className="task-field">
+                        <span>Priorité</span>
+                        <select
+                          value={editPriority}
+                          onChange={(event) => setEditPriority(Number(event.target.value))}
+                        >
+                          {PRIORITIES.map((label, value) => (
+                            <option key={label} value={value}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="task-field">
+                        <span>Projet</span>
+                        <select
+                          value={editProjectId}
+                          onChange={(event) => setEditProjectId(event.target.value)}
+                        >
+                          <option value="">Sans projet</option>
+                          {projects.map((project) => (
+                            <option key={project.id} value={project.id}>
+                              {project.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="task-edit-actions">
+                        <button type="submit">Enregistrer</button>
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() => setEditingTaskId(null)}
+                        >
+                          Fermer
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="task-main">
+                        <strong>{task.title}</strong>
+                        <span className={`muted${isOverdue(task) ? ' warn' : ''}`}>
+                          {[
+                            projectName(task.project_id),
+                            formatDate(task.due_at),
+                            PRIORITIES[task.priority],
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </div>
+                      <div className="task-controls">
+                        <div className="task-primary-actions">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStatus(
+                                task.id,
+                                task.status === 'todo' ? 'in_progress' : 'todo',
+                              )
+                            }
+                          >
+                            {task.status === 'todo' ? 'Démarrer' : 'Remettre à faire'}
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => setStatus(task.id, 'done')}
+                          >
+                            Accompli
+                          </button>
+                        </div>
+                        <details className="task-more-actions">
+                          <summary>Autres actions</summary>
+                          <div className="task-action-menu">
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => editTask(task)}
+                            >
+                              Modifier
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => postponeTask(task)}
+                            >
+                              {task.due_at ? 'Reporter d’un jour' : 'Fixer à demain'}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost"
+                              onClick={() => setStatus(task.id, 'cancelled')}
+                            >
+                              Annuler l’ouvrage
+                            </button>
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={() => deleteTask(task)}
+                            >
+                              Supprimer définitivement
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
+          )}
+          {completedTasks.length > 0 && (
+            <details className="task-archive">
+              <summary>Ouvrages accomplis ({completedTasks.length})</summary>
+              <ul className="tasks">
+                {completedTasks.map((task) => (
+                  <li key={task.id}>
+                    <div className="task-main">
+                      <strong>{task.title}</strong>
+                      <span className="muted">{formatDate(task.due_at)}</span>
+                    </div>
+                    <div className="task-controls">
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => setStatus(task.id, 'todo')}
+                      >
+                        Remettre à faire
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => deleteTask(task)}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {cancelledTasks.length > 0 && (
+            <details className="task-archive">
+              <summary>Ouvrages annulés ({cancelledTasks.length})</summary>
+              <ul className="tasks">
+                {cancelledTasks.map((task) => (
+                  <li key={task.id}>
+                    <div className="task-main">
+                      <strong>{task.title}</strong>
+                      <span className="muted">{formatDate(task.due_at)}</span>
+                    </div>
+                    <div className="task-controls">
+                      <button
+                        type="button"
+                        className="ghost"
+                        onClick={() => setStatus(task.id, 'todo')}
+                      >
+                        Réactiver
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => deleteTask(task)}
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </section>
       </div>

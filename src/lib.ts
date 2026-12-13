@@ -1,8 +1,10 @@
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'cancelled'
+
 export type Task = {
   id: number
   project_id: number | null
   title: string
-  status: string
+  status: TaskStatus
   priority: number
   due_at: string | null
   completed_at: string | null

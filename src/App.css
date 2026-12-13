@@ -263,6 +263,12 @@ button.ghost {
   border: 1px solid var(--gold-dim);
 }
 
+button.danger {
+  color: var(--crimson);
+  background: transparent;
+  border: 1px solid var(--crimson);
+}
+
 .tasks,
 .cal-list {
   list-style: none;
@@ -285,9 +291,85 @@ button.ghost {
   border-bottom: 0;
 }
 
+.tasks li {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
 .tasks span {
   display: block;
   font-size: 0.88rem;
+}
+
+.task-main {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.task-main strong {
+  display: block;
+}
+
+.task-controls,
+.task-primary-actions,
+.task-action-menu,
+.task-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.task-controls {
+  flex: 1 1 100%;
+  justify-content: flex-end;
+}
+
+.task-controls button,
+.task-edit-actions button {
+  padding: 0.45rem 0.65rem;
+  font-size: 0.84rem;
+}
+
+.task-more-actions summary,
+.task-archive summary {
+  color: var(--gold);
+  cursor: pointer;
+}
+
+.task-action-menu {
+  justify-content: flex-end;
+  margin-top: 0.45rem;
+}
+
+.task-archive {
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid var(--border);
+}
+
+.task-edit-form {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.task-field {
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.task-title-field,
+.task-edit-actions {
+  grid-column: 1 / -1;
+}
+
+.task-edit-actions {
+  justify-content: flex-end;
 }
 
 .ring {
