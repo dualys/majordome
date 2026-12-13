@@ -10,8 +10,8 @@ npm run dev
 ```
 
 Le script démarre le binaire de développement `majordome`, également lançable
-avec `./bin/majordome.js`. Vite affiche l'adresse locale de l'interface, en
-général `http://localhost:5173`.
+avec `./bin/majordome.js`. L'interface est disponible à
+`http://localhost:2012`. Le démarrage échoue si ce port est déjà utilisé.
 
 Les requêtes vers `/api` sont transmises à l'API Intendant sur
 `http://127.0.0.1:1914`, sans modifier leur chemin. Démarrez séparément le
