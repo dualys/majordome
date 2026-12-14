@@ -12,11 +12,13 @@ import { GoldGradient, Ring } from './components/Ring'
 import { WeekChart } from './components/WeekChart'
 import {
   api,
+  currentQuarterDates,
   dayKey,
   formatDate,
   isActive,
   isOverdue,
   PRIORITIES,
+  taskInQuarter,
   type Briefing,
   type Memory,
   type Settings,
@@ -35,8 +37,13 @@ function getIsDaytime() {
   return hour >= 6 && hour < 18
 }
 
+function getToday() {
+  return dayKey(new Date())
+}
+
 function App() {
   const isDaytime = useSyncExternalStore(subscribeToClock, getIsDaytime)
+  const today = useSyncExternalStore(subscribeToClock, getToday)
   const [briefing, setBriefing] = useState<Briefing | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -53,6 +60,8 @@ function App() {
   const [editPriority, setEditPriority] = useState(1)
   const [editProjectId, setEditProjectId] = useState('')
   const [newProject, setNewProject] = useState('')
+  const [newProjectDescription, setNewProjectDescription] = useState('')
+  const [chosenQuarter, setChosenQuarter] = useState<number | null>(null)
   const [message, setMessage] = useState('')
   const [reply, setReply] = useState<string | null>(null)
 
@@ -82,7 +91,7 @@ function App() {
 
   useEffect(() => {
     void refresh()
-  }, [refresh])
+  }, [refresh, today])
 
   async function run(action: () => Promise<unknown>) {
     try {
@@ -117,7 +126,7 @@ function App() {
           title: title.trim(),
           priority,
           project_id: projectId ? Number(projectId) : null,
-          due_at: dueDate ? new Date(`${dueDate}T18:00:00`).toISOString() : null,
+          due_at: new Date(`${dueDate}T18:00:00`).toISOString(),
         }),
       })
       setTitle('')
@@ -132,9 +141,13 @@ function App() {
     void run(async () => {
       await api('/projects', {
         method: 'POST',
-        body: JSON.stringify({ name: newProject.trim() }),
+        body: JSON.stringify({
+          name: newProject.trim(),
+          description: newProjectDescription.trim() || null,
+        }),
       })
       setNewProject('')
+      setNewProjectDescription('')
     })
   }
 
@@ -164,6 +177,12 @@ function App() {
       setError('Un ouvrage doit avoir un titre.')
       return
     }
+    const task = tasks.find((item) => item.id === id)
+    if (!task) {
+      setError("Cet ouvrage n'existe plus.")
+      return
+    }
+    const previousDueDate = task.due_at ? dayKey(new Date(task.due_at)) : ''
     void run(async () => {
       await api(`/tasks/${id}`, {
         method: 'PATCH',
@@ -171,9 +190,9 @@ function App() {
           title: editTitle.trim(),
           priority: editPriority,
           project_id: editProjectId ? Number(editProjectId) : null,
-          due_at: editDueDate
-            ? new Date(`${editDueDate}T18:00:00`).toISOString()
-            : null,
+          ...(editDueDate === previousDueDate ? {} : {
+            due_at: editDueDate ? new Date(`${editDueDate}T18:00:00`).toISOString() : null,
+          }),
         }),
       })
       setEditingTaskId(null)
@@ -204,16 +223,24 @@ function App() {
   }
 
   const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name
+  const currentDate = new Date(`${today}T12:00:00`)
+  const year = currentDate.getFullYear()
+  const currentQuarter = Math.floor(currentDate.getMonth() / 3) + 1
+  const selectedQuarter = chosenQuarter ?? currentQuarter
+  const quarterDates = currentQuarterDates(currentDate)
+  const selectedTasks = tasks.filter((task) => taskInQuarter(task, year, selectedQuarter, currentQuarter))
+  const currentTasks = tasks.filter((task) => taskInQuarter(task, year, currentQuarter, currentQuarter))
   const order = new Map((briefing?.tasks ?? []).map((t, i) => [t.id, i]))
-  const active = tasks
+  const active = selectedTasks
     .filter(isActive)
     .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
+  const currentActive = currentTasks.filter(isActive)
   const completedTasks = tasks.filter((task) => task.status === 'done')
   const cancelledTasks = tasks.filter((task) => task.status === 'cancelled')
-  const counted = tasks.filter((t) => t.status !== 'cancelled')
+  const counted = currentTasks.filter((t) => t.status !== 'cancelled')
   const done = counted.filter((t) => t.status === 'done').length
   const ratio = counted.length ? done / counted.length : 0
-  const late = tasks.filter((t) => isOverdue(t)).length
+  const late = currentTasks.filter((t) => isOverdue(t)).length
 
   return (
     <main className="hall">
@@ -266,12 +293,12 @@ function App() {
       <section className="card hero">
         <Ring value={ratio} size={150} stroke={13}>
           <span className="big">{Math.round(ratio * 100)}%</span>
-          <span className="muted">accompli</span>
+          <span className="muted">accompli<br />ce trimestre</span>
         </Ring>
         <div className="hero-body">
           <div className="stats">
             <div>
-              <span className="big">{active.length}</span>
+              <span className="big">{currentActive.length}</span>
               <span className="muted">en cours</span>
             </div>
             <div>
@@ -286,7 +313,53 @@ function App() {
           <p className="speech">{briefing?.text ?? 'Je consulte mes registres…'}</p>
         </div>
       </section>
-
+      <section className="card">
+        <h2>Consigner un ouvrage</h2>
+        <form onSubmit={addTask} className="ask">
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Que dois-je garder en mémoire, messire ?"
+            aria-label="Intitulé de la tâche"
+          />
+          <div className="row">
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              aria-label="Échéance"
+              required
+              min={quarterDates.start}
+              max={`${year}-12-31`}
+            />
+            <select
+              value={priority}
+              onChange={(e) => setPriority(Number(e.target.value))}
+              aria-label="Importance"
+            >
+              {PRIORITIES.map((label, value) => (
+                <option key={label} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              value={projectId}
+              onChange={(e) => setProjectId(e.target.value)}
+              aria-label="Projet"
+            >
+              <option value="">Sans projet</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <button type="submit">Consigner</button>
+          </div>
+          <small className="muted">Choisissez une échéance dans le trimestre courant ou un trimestre suivant de {year}.</small>
+        </form>
+      </section>
       <section className="card">
         <h2>Dites-le moi</h2>
         <form onSubmit={talk} className="row">
@@ -304,16 +377,28 @@ function App() {
       <div className="grid">
         <section className="card">
           <h2>Projets</h2>
-          <ProjectCards projects={projects} tasks={tasks} />
-          <form onSubmit={addProject} className="row spaced">
+          <ProjectCards
+            projects={projects}
+            tasks={selectedTasks}
+            selectedQuarter={selectedQuarter}
+            onSelectQuarter={(quarter) => setChosenQuarter(quarter === currentQuarter ? null : quarter)}
+            onImported={refresh}
+          />
+          <form onSubmit={addProject} className="project-create spaced">
             <input
               value={newProject}
               onChange={(e) => setNewProject(e.target.value)}
               placeholder="Nom du nouveau projet"
               aria-label="Nom du projet"
             />
+            <input
+              value={newProjectDescription}
+              onChange={(e) => setNewProjectDescription(e.target.value)}
+              placeholder="Description facultative"
+              aria-label="Description du nouveau projet"
+            />
             <button type="submit" className="ghost">
-              Ouvrir
+              Créer
             </button>
           </form>
         </section>
@@ -330,8 +415,22 @@ function App() {
 
         <section className="card">
           <h2>Ouvrages en cours</h2>
+          <label className="task-period">
+            <span>Période affichée</span>
+            <select
+              value={selectedQuarter}
+              onChange={(event) => {
+                const quarter = Number(event.target.value)
+                setChosenQuarter(quarter === currentQuarter ? null : quarter)
+              }}
+            >
+              {[1, 2, 3, 4].map((quarter) => (
+                <option key={quarter} value={quarter}>Trimestre {quarter} · {year}</option>
+              ))}
+            </select>
+          </label>
           {active.length === 0 ? (
-            <p className="muted">Aucun ouvrage en attente.</p>
+            <p className="muted">Aucun ouvrage en attente pour cette période.</p>
           ) : (
             <ul className="tasks">
               {active.map((task) => (
@@ -355,7 +454,11 @@ function App() {
                           type="date"
                           value={editDueDate}
                           onChange={(event) => setEditDueDate(event.target.value)}
+                          required
+                          min={quarterDates.start}
+                          max={`${year}-12-31`}
                         />
+                        <small>Choisissez une échéance dans l’année en cours, à partir de ce trimestre.</small>
                       </label>
                       <label className="task-field">
                         <span>Priorité</span>
@@ -590,49 +693,7 @@ function App() {
         </section>
       </div>
 
-      <section className="card">
-        <h2>Consigner un ouvrage</h2>
-        <form onSubmit={addTask} className="ask">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Que dois-je garder en mémoire, messire ?"
-            aria-label="Intitulé de la tâche"
-          />
-          <div className="row">
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              aria-label="Échéance"
-            />
-            <select
-              value={priority}
-              onChange={(e) => setPriority(Number(e.target.value))}
-              aria-label="Importance"
-            >
-              {PRIORITIES.map((label, value) => (
-                <option key={label} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              aria-label="Projet"
-            >
-              <option value="">Sans projet</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button type="submit">Consigner</button>
-          </div>
-        </form>
-      </section>
+
     </main>
   )
 }

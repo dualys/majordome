@@ -10,7 +10,18 @@ export type Task = {
   completed_at: string | null
 }
 
-export type Project = { id: number; name: string }
+export type Project = {
+  id: number
+  name: string
+  description: string | null
+  created_at: string
+}
+
+export type CurrentGoals = {
+  year: number
+  quarter: number
+  goals: { project_id: number; year: number; quarter: number; content: string }[]
+}
 
 export type Briefing = {
   text: string
@@ -51,6 +62,20 @@ export function dayKey(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${date.getFullYear()}-${month}-${day}`
+}
+
+export function currentQuarterDates(date: Date) {
+  const firstMonth = Math.floor(date.getMonth() / 3) * 3
+  return {
+    start: dayKey(new Date(date.getFullYear(), firstMonth, 1)),
+    end: dayKey(new Date(date.getFullYear(), firstMonth + 3, 0)),
+  }
+}
+
+export function taskInQuarter(task: Task, year: number, quarter: number, currentQuarter: number) {
+  if (!task.due_at) return quarter === currentQuarter
+  const date = new Date(task.due_at)
+  return date.getFullYear() === year && Math.floor(date.getMonth() / 3) + 1 === quarter
 }
 
 export function formatDate(value: string | null) {
