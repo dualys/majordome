@@ -5,16 +5,16 @@
 @import '@fontsource-variable/inter';
 
 :root {
-  --bg: #05091a;
-  --panel: #0d1633;
-  --panel-2: #080f27;
-  --border: #202c52;
-  --track: #172140;
-  --gold: #e0bd5a;
-  --gold-dim: #8a6d24;
-  --crimson: #d9626b;
-  --text: #ece7d5;
-  --muted: #9a9fb5;
+  --bg: #050608;
+  --panel: #0b0d12;
+  --panel-2: #08090d;
+  --border: #1a202c;
+  --track: #131722;
+  --gold: #38bdf8;
+  --gold-dim: #1d4ed8;
+  --crimson: #f43f5e;
+  --text: #e2e8f0;
+  --muted: #8a94a6;
   --display: 'Cormorant Garamond', Georgia, serif;
   --ui: 'Inter Variable', system-ui, sans-serif;
   color-scheme: dark;
@@ -26,8 +26,7 @@ body {
   min-height: 100vh;
   color: var(--text);
   background:
-    radial-gradient(ellipse at 15% 0%, rgb(40 57 125 / 30%), transparent 55%),
-    radial-gradient(ellipse at 100% 100%, rgb(212 175 55 / 8%), transparent 45%),
+    radial-gradient(ellipse at 50% 0%, rgb(56 189 248 / 7%), transparent 60%),
     var(--bg);
   background-attachment: fixed;
 }
