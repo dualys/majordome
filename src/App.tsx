@@ -943,7 +943,7 @@ export default function App() {
                   <button type="button" className="ghost" onClick={() => setModal(null)}>
                     Cancel [Esc]
                   </button>
-                  <button type="submit">Create</button>
+                  <button type="submit">Add</button>
                 </div>
               </form>
             )}
