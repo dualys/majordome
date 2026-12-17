@@ -1,15 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
 } from 'react'
 import './App.css'
-import { Calendar } from './components/Calendar'
-import { ProjectCards } from './components/ProjectCards'
-import { GoldGradient, Ring } from './components/Ring'
-import { WeekChart } from './components/WeekChart'
 import {
   api,
   currentQuarterDates,
@@ -20,72 +18,79 @@ import {
   PRIORITIES,
   taskInQuarter,
   type Briefing,
-  type Memory,
-  type Settings,
   type Project,
   type Task,
   type TaskStatus,
 } from './lib'
+
+type ViewMode = 'calendar' | 'table'
+type ModalMode = 'create_project' | 'create_task' | 'ask_alfred' | null
+type SortField = 'title' | 'project' | 'due_at' | 'priority'
 
 function subscribeToClock(onChange: () => void) {
   const interval = window.setInterval(onChange, 60_000)
   return () => window.clearInterval(interval)
 }
 
-function getIsDaytime() {
-  const hour = new Date().getHours()
-  return hour >= 6 && hour < 18
-}
-
 function getToday() {
   return dayKey(new Date())
 }
 
-function App() {
-  const isDaytime = useSyncExternalStore(subscribeToClock, getIsDaytime)
+export default function App() {
   const today = useSyncExternalStore(subscribeToClock, getToday)
   const [briefing, setBriefing] = useState<Briefing | null>(null)
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
-  const [memories, setMemories] = useState<Memory[]>([])
-  const [settings, setSettings] = useState<Settings | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [title, setTitle] = useState('')
-  const [dueDate, setDueDate] = useState('')
-  const [priority, setPriority] = useState(1)
-  const [projectId, setProjectId] = useState('')
-  const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
-  const [editTitle, setEditTitle] = useState('')
-  const [editDueDate, setEditDueDate] = useState('')
-  const [editPriority, setEditPriority] = useState(1)
-  const [editProjectId, setEditProjectId] = useState('')
+
+  // Navigation & Vues
+  const [view, setView] = useState<ViewMode>('calendar')
+  const [modal, setModal] = useState<ModalMode>(null)
+  const [deleteMode, setDeleteMode] = useState(false)
+
+  // Filtres & Tri
+  const [selectedQuarter, setSelectedQuarter] = useState<number | 'all'>('all')
+  const [selectedProjectId, setSelectedProjectId] = useState<number | 'all'>('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedDay, setSelectedDay] = useState<string | null>(null)
+  const [focusedDay, setFocusedDay] = useState<string>(today)
+  const [cursorDate, setCursorDate] = useState(() => {
+    const d = new Date()
+    return new Date(d.getFullYear(), d.getMonth(), 1)
+  })
+  const [sortField, setSortField] = useState<SortField>('due_at')
+  const [sortAsc, setSortAsc] = useState(true)
+
+  // Formulaires & Vocal
   const [newProject, setNewProject] = useState('')
-  const [newProjectDescription, setNewProjectDescription] = useState('')
-  const [chosenQuarter, setChosenQuarter] = useState<number | null>(null)
+  const [newProjectDesc, setNewProjectDesc] = useState('')
+  const [taskTitle, setTaskTitle] = useState('')
+  const [taskDue, setTaskDue] = useState(today)
+  const [taskPriority, setTaskPriority] = useState(1)
+  const [taskProjectId, setTaskProjectId] = useState('')
+
   const [message, setMessage] = useState('')
   const [reply, setReply] = useState<string | null>(null)
+  const [voiceActive, setVoiceActive] = useState(false)
+
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const alfredInputRef = useRef<HTMLInputElement>(null)
+  const recognitionRef = useRef<any>(null)
+  const voiceActiveRef = useRef(false)
 
   const refresh = useCallback(async () => {
     try {
-      const [b, t, p, m, st] = await Promise.all([
+      const [b, t, p] = await Promise.all([
         api<Briefing>('/briefing'),
         api<Task[]>('/tasks'),
         api<Project[]>('/projects'),
-        api<Memory[]>('/memories'),
-        api<Settings>('/settings'),
       ])
-      setMemories(m)
-      setSettings(st)
       setBriefing(b)
       setTasks(t)
       setProjects(p)
       setError(null)
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : 'Le majordome est injoignable. Intendant est-il lancé ?',
-      )
+      setError(e instanceof Error ? e.message : 'Alfred est injoignable.')
     }
   }, [])
 
@@ -93,609 +98,783 @@ function App() {
     void refresh()
   }, [refresh, today])
 
-  async function run(action: () => Promise<unknown>) {
-    try {
-      await action()
-      await refresh()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Une erreur est survenue.')
+  const sendToAlfred = useCallback(
+    async (text: string) => {
+      if (!text.trim()) return
+      try {
+        const answer = await api<{ reply: string }>('/assistant/message', {
+          method: 'POST',
+          body: JSON.stringify({ message: text }),
+        })
+        setReply(answer.reply)
+        setMessage('')
+        await refresh()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Erreur de communication avec Kognitara.')
+      }
+    },
+    [refresh],
+  )
+
+  // Écoute vocale continue ("Veille Alfred")
+  const toggleVoiceWatch = useCallback(() => {
+    if (voiceActiveRef.current) {
+      voiceActiveRef.current = false
+      setVoiceActive(false)
+      recognitionRef.current?.stop()
+      return
     }
-  }
 
-  function talk(event: FormEvent) {
-    event.preventDefault()
-    const text = message.trim()
-    if (!text) return
-    void run(async () => {
-      const answer = await api<{ reply: string }>('/assistant/message', {
-        method: 'POST',
-        body: JSON.stringify({ message: text }),
-      })
-      setReply(answer.reply)
-      setMessage('')
-    })
-  }
+    const SpeechRecognition =
+      (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition
 
-  function addTask(event: FormEvent) {
-    event.preventDefault()
-    if (!title.trim()) return
-    void run(async () => {
-      await api('/tasks', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: title.trim(),
-          priority,
-          project_id: projectId ? Number(projectId) : null,
-          due_at: new Date(`${dueDate}T18:00:00`).toISOString(),
-        }),
-      })
-      setTitle('')
-      setDueDate('')
-      setPriority(1)
-    })
-  }
+    if (!SpeechRecognition) {
+      setError('La reconnaissance vocale n’est pas supportée par ce navigateur.')
+      return
+    }
 
-  function addProject(event: FormEvent) {
-    event.preventDefault()
+    const recognition = new SpeechRecognition()
+    recognition.lang = 'fr-FR'
+    recognition.continuous = true
+    recognition.interimResults = false
+
+    recognition.onstart = () => {
+      voiceActiveRef.current = true
+      setVoiceActive(true)
+    }
+
+    recognition.onend = () => {
+      if (voiceActiveRef.current) {
+        try {
+          recognition.start()
+        } catch {
+          setVoiceActive(false)
+        }
+      } else {
+        setVoiceActive(false)
+      }
+    }
+
+    recognition.onerror = (event: any) => {
+      if (event.error === 'not-allowed') {
+        voiceActiveRef.current = false
+        setVoiceActive(false)
+        setError('Accès au microphone refusé.')
+      }
+    }
+
+    recognition.onresult = (event: any) => {
+      const last = event.results[event.results.length - 1]
+      const transcript: string = last[0].transcript.trim()
+      if (transcript.toLowerCase().includes('alfred')) {
+        void sendToAlfred(transcript)
+      }
+    }
+
+    recognitionRef.current = recognition
+    recognition.start()
+  }, [sendToAlfred])
+
+  useEffect(() => {
+    return () => {
+      voiceActiveRef.current = false
+      recognitionRef.current?.stop()
+    }
+  }, [])
+
+  // Raccourcis clavier globaux + Navigation calendrier aux flèches
+  useEffect(() => {
+    function moveFocusedDay(deltaDays: number) {
+      const base = new Date(`${focusedDay}T12:00:00`)
+      base.setDate(base.getDate() + deltaDays)
+      setFocusedDay(dayKey(base))
+      setCursorDate(new Date(base.getFullYear(), base.getMonth(), 1))
+    }
+
+    function handleKeyDown(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement)?.tagName
+      const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
+
+      if (e.key === 'Escape') {
+        setModal(null)
+        setDeleteMode(false)
+        setSelectedDay(null)
+        if (isTyping) (e.target as HTMLElement).blur()
+        return
+      }
+
+      if (isTyping || modal) return
+
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        setView((v) => (v === 'calendar' ? 'table' : 'calendar'))
+      } else if (e.key === '+' || e.key === '=') {
+        e.preventDefault()
+        setModal('create_project')
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault()
+        setTaskDue(focusedDay)
+        setModal('create_task')
+      } else if (e.key === '-') {
+        e.preventDefault()
+        setDeleteMode((d) => !d)
+        setView('table')
+      } else if (e.key === '?') {
+        e.preventDefault()
+        setModal('ask_alfred')
+        setTimeout(() => alfredInputRef.current?.focus(), 50)
+      } else if (e.key === '/') {
+        e.preventDefault()
+        setView('table')
+        setTimeout(() => searchInputRef.current?.focus(), 50)
+      } else if (view === 'calendar') {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          moveFocusedDay(-1)
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          moveFocusedDay(1)
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault()
+          moveFocusedDay(-7)
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault()
+          moveFocusedDay(7)
+        } else if (e.key === 'Enter') {
+          e.preventDefault()
+          setSelectedDay(focusedDay)
+          setView('table')
+        }
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [focusedDay, modal, view])
+
+  async function handleCreateProject(e: FormEvent) {
+    e.preventDefault()
     if (!newProject.trim()) return
-    void run(async () => {
-      await api('/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newProject.trim(),
-          description: newProjectDescription.trim() || null,
-        }),
-      })
-      setNewProject('')
-      setNewProjectDescription('')
+    await api('/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name: newProject.trim(), description: newProjectDesc.trim() || null }),
     })
+    setNewProject('')
+    setNewProjectDesc('')
+    setModal(null)
+    await refresh()
   }
 
-  function changeSettings(change: Partial<Settings>) {
-    void run(() =>
-      api('/settings', { method: 'PATCH', body: JSON.stringify(change) }),
-    )
+  async function handleDeleteProject(id: number, name: string) {
+    if (!window.confirm(`Supprimer le projet « ${name} » ?`)) return
+    await api(`/projects/${id}`, { method: 'DELETE' })
+    if (selectedProjectId === id) setSelectedProjectId('all')
+    await refresh()
   }
 
-  function setStatus(id: number, status: TaskStatus) {
-    void run(() =>
-      api(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
-    )
-  }
-
-  function editTask(task: Task) {
-    setEditingTaskId(task.id)
-    setEditTitle(task.title)
-    setEditDueDate(task.due_at ? dayKey(new Date(task.due_at)) : '')
-    setEditPriority(task.priority)
-    setEditProjectId(task.project_id === null ? '' : String(task.project_id))
-  }
-
-  function saveTask(event: FormEvent, id: number) {
-    event.preventDefault()
-    if (!editTitle.trim()) {
-      setError('Un ouvrage doit avoir un titre.')
-      return
-    }
-    const task = tasks.find((item) => item.id === id)
-    if (!task) {
-      setError("Cet ouvrage n'existe plus.")
-      return
-    }
-    const previousDueDate = task.due_at ? dayKey(new Date(task.due_at)) : ''
-    void run(async () => {
-      await api(`/tasks/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          title: editTitle.trim(),
-          priority: editPriority,
-          project_id: editProjectId ? Number(editProjectId) : null,
-          ...(editDueDate === previousDueDate ? {} : {
-            due_at: editDueDate ? new Date(`${editDueDate}T18:00:00`).toISOString() : null,
-          }),
-        }),
-      })
-      setEditingTaskId(null)
+  async function handleCreateTask(e: FormEvent) {
+    e.preventDefault()
+    if (!taskTitle.trim()) return
+    await api('/tasks', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: taskTitle.trim(),
+        priority: taskPriority,
+        project_id: taskProjectId ? Number(taskProjectId) : null,
+        due_at: new Date(`${taskDue}T18:00:00`).toISOString(),
+      }),
     })
+    setTaskTitle('')
+    setModal(null)
+    await refresh()
   }
 
-  function postponeTask(task: Task) {
+  async function cyclePriority(task: Task) {
+    const nextPriority = (task.priority + 1) % PRIORITIES.length
+    await api(`/tasks/${task.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ priority: nextPriority }),
+    })
+    await refresh()
+  }
+
+  async function postponeOneDay(task: Task) {
     const due = task.due_at ? new Date(task.due_at) : new Date()
     due.setDate(due.getDate() + 1)
     due.setHours(18, 0, 0, 0)
-    void run(() =>
-      api(`/tasks/${task.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ due_at: due.toISOString() }),
-      }),
-    )
+    await api(`/tasks/${task.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ due_at: due.toISOString() }),
+    })
+    await refresh()
   }
 
-  function deleteTask(task: Task) {
-    if (
-      !window.confirm(
-        `Supprimer définitivement « ${task.title} » ? Ses rappels associés seront aussi supprimés.`,
-      )
-    ) {
-      return
+  async function setStatus(id: number, status: TaskStatus) {
+    await api(`/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    })
+    await refresh()
+  }
+
+  async function deleteTask(task: Task) {
+    if (!window.confirm(`Supprimer « ${task.title} » ?`)) return
+    await api(`/tasks/${task.id}`, { method: 'DELETE' })
+    await refresh()
+  }
+
+  function handleSort(field: SortField) {
+    if (sortField === field) {
+      setSortAsc(!sortAsc)
+    } else {
+      setSortField(field)
+      setSortAsc(field !== 'priority')
     }
-    void run(() => api(`/tasks/${task.id}`, { method: 'DELETE' }))
   }
-
-  const projectName = (id: number | null) => projects.find((p) => p.id === id)?.name
+  // Filtrage des données
   const currentDate = new Date(`${today}T12:00:00`)
   const year = currentDate.getFullYear()
   const currentQuarter = Math.floor(currentDate.getMonth() / 3) + 1
-  const selectedQuarter = chosenQuarter ?? currentQuarter
   const quarterDates = currentQuarterDates(currentDate)
-  const selectedTasks = tasks.filter((task) => taskInQuarter(task, year, selectedQuarter, currentQuarter))
-  const currentTasks = tasks.filter((task) => taskInQuarter(task, year, currentQuarter, currentQuarter))
-  const order = new Map((briefing?.tasks ?? []).map((t, i) => [t.id, i]))
-  const active = selectedTasks
-    .filter(isActive)
-    .sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99))
-  const currentActive = currentTasks.filter(isActive)
-  const completedTasks = tasks.filter((task) => task.status === 'done')
-  const cancelledTasks = tasks.filter((task) => task.status === 'cancelled')
-  const counted = currentTasks.filter((t) => t.status !== 'cancelled')
-  const done = counted.filter((t) => t.status === 'done').length
-  const ratio = counted.length ? done / counted.length : 0
-  const late = currentTasks.filter((t) => isOverdue(t)).length
+  const projectName = useCallback(
+    (id: number | null) => projects.find((p) => p.id === id)?.name ?? '—',
+    [projects],
+  )
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((t) => {
+      if (selectedQuarter !== 'all' && !taskInQuarter(t, year, selectedQuarter, currentQuarter)) {
+        return false
+      }
+      if (selectedProjectId !== 'all' && t.project_id !== selectedProjectId) {
+        return false
+      }
+      if (selectedDay && (!t.due_at || dayKey(new Date(t.due_at)) !== selectedDay)) {
+        return false
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase()
+        const proj = projects.find((p) => p.id === t.project_id)?.name.toLowerCase() ?? ''
+        return t.title.toLowerCase().includes(q) || proj.includes(q)
+      }
+      return true
+    })
+  }, [tasks, selectedQuarter, year, currentQuarter, selectedProjectId, selectedDay, searchQuery, projects])
+
+  const sortedActiveTasks = useMemo(() => {
+    return [...filteredTasks.filter(isActive)].sort((a, b) => {
+      let cmp = 0
+      if (sortField === 'title') cmp = a.title.localeCompare(b.title, 'fr')
+      else if (sortField === 'project')
+        cmp = projectName(a.project_id).localeCompare(projectName(b.project_id), 'fr')
+      else if (sortField === 'priority') cmp = a.priority - b.priority
+      else if (sortField === 'due_at')
+        cmp = (a.due_at ?? '\uffff').localeCompare(b.due_at ?? '\uffff')
+      return sortAsc ? cmp : -cmp
+    })
+  }, [filteredTasks, sortField, sortAsc, projectName])
+
+  // Barre de progression
+  const counted = filteredTasks.filter((t) => t.status !== 'cancelled')
+  const doneCount = counted.filter((t) => t.status === 'done').length
+  const progressPct = counted.length ? Math.round((doneCount / counted.length) * 100) : 0
+
+  // Grille Calendrier
+  const tasksByDay = useMemo(() => {
+    const map = new Map<string, Task[]>()
+    for (const t of filteredTasks) {
+      if (!t.due_at || !isActive(t)) continue
+      const k = dayKey(new Date(t.due_at))
+      map.set(k, [...(map.get(k) ?? []), t])
+    }
+    return map
+  }, [filteredTasks])
+
+  const offset = (cursorDate.getDay() + 6) % 7
+  const daysInMonth = new Date(cursorDate.getFullYear(), cursorDate.getMonth() + 1, 0).getDate()
+  const calCells: (Date | null)[] = [
+    ...Array.from({ length: offset }, () => null),
+    ...Array.from(
+      { length: daysInMonth },
+      (_, i) => new Date(cursorDate.getFullYear(), cursorDate.getMonth(), i + 1),
+    ),
+  ]
+
+  const sortIndicator = (field: SortField) =>
+    sortField === field ? (sortAsc ? ' ▲' : ' ▼') : ''
 
   return (
-    <main className="hall">
-      <GoldGradient />
-      <header className="masthead">
-        <div
-          className={`seal${isDaytime ? '' : ' seal-night'}`}
-          role="img"
-          aria-label={isDaytime ? 'Soleil de jour' : 'Lune de nuit'}
-        >
-          {isDaytime ? (
-            <svg className="seal-icon" viewBox="0 0 32 32" aria-hidden="true">
-              <circle cx="16" cy="16" r="6" fill="currentColor" />
-              <path
-                d="M16 2v3m0 22v3M2 16h3m22 0h3M6.1 6.1l2.1 2.1m15.6 15.6 2.1 2.1m0-19.8-2.1 2.1M8.2 23.8l-2.1 2.1"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeWidth="2.4"
-              />
-            </svg>
-          ) : (
-            <svg className="seal-icon" viewBox="0 0 32 32" aria-hidden="true">
-              <path
-                d="M22.5 4.5a12 12 0 1 0 5 20.5A13 13 0 0 1 22.5 4.5Z"
-                fill="currentColor"
-              />
-            </svg>
-          )}
+    <div className="cockpit">
+      {/* BANDEAU HAUT (10%) */}
+      <header className="cockpit-top">
+        <div className="top-brand">
+          <span className="seal-mini">A</span>
+          <div>
+            <strong>Alfred</strong>
+            <small className="muted"> · {progressPct}% accompli</small>
+          </div>
         </div>
-        <div>
-          <h1>Alfred</h1>
-          <p className="motto">
-            {new Date().toLocaleDateString('fr-FR', {
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}{' '}
-            · le majordome, à votre service
-          </p>
+
+        <div className="progress-container" title={`${doneCount} / ${counted.length} ouvrages`}>
+          <div className="progress-track">
+            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+        </div>
+
+        <div className="top-actions">
+          <select
+            value={selectedProjectId}
+            onChange={(e) =>
+              setSelectedProjectId(e.target.value === 'all' ? 'all' : Number(e.target.value))
+            }
+            aria-label="Filtrer par projet"
+          >
+            <option value="all">All projects ({projects.length})</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setView((v) => (v === 'calendar' ? 'table' : 'calendar'))}
+            title="Raccourci : Tab"
+          >
+            {view === 'calendar' ? 'Vue Tableau [Tab]' : 'Vue Calendrier [Tab]'}
+          </button>
+
+          <button
+            type="button"
+            className={voiceActive ? 'danger' : ''}
+            onClick={toggleVoiceWatch}
+            title="Activer la veille vocale continue (dites « Alfred... »)"
+          >
+            {voiceActive ? '🎙️ Veille active' : '🎙️ Speak'}
+          </button>
         </div>
       </header>
 
-      {error && (
-        <p className="notice" role="alert">
-          {error}
-        </p>
-      )}
-
-      <section className="card hero">
-        <Ring value={ratio} size={150} stroke={13}>
-          <span className="big">{Math.round(ratio * 100)}%</span>
-          <span className="muted">accompli<br />ce trimestre</span>
-        </Ring>
-        <div className="hero-body">
-          <div className="stats">
-            <div>
-              <span className="big">{currentActive.length}</span>
-              <span className="muted">en cours</span>
-            </div>
-            <div>
-              <span className={`big${late ? ' warn' : ''}`}>{late}</span>
-              <span className="muted">en retard</span>
-            </div>
-            <div>
-              <span className="big">{projects.length}</span>
-              <span className="muted">projets</span>
-            </div>
+      {/* ZONE CENTRALE (80%) */}
+      <main className="cockpit-main">
+        {error && (
+          <div className="notice" role="alert">
+            {error}
           </div>
-          <p className="speech">{briefing?.text ?? 'Je consulte mes registres…'}</p>
-        </div>
-      </section>
-      <section className="card">
-        <h2>Consigner un ouvrage</h2>
-        <form onSubmit={addTask} className="ask">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Que dois-je garder en mémoire, messire ?"
-            aria-label="Intitulé de la tâche"
-          />
-          <div className="row">
-            <input
-              type="date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              aria-label="Échéance"
-              required
-              min={quarterDates.start}
-              max={`${year}-12-31`}
-            />
-            <select
-              value={priority}
-              onChange={(e) => setPriority(Number(e.target.value))}
-              aria-label="Importance"
-            >
-              {PRIORITIES.map((label, value) => (
-                <option key={label} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
-              aria-label="Projet"
-            >
-              <option value="">Sans projet</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button type="submit">Consigner</button>
+        )}
+
+        {(reply || briefing?.text) && (
+          <div className="alfred-bar">
+            <span>
+              <strong className="gold-text">Alfred :</strong> {reply ?? briefing?.text}
+            </span>
+            {reply && (
+              <button type="button" className="ghost" onClick={() => setReply(null)}>
+                ×
+              </button>
+            )}
           </div>
-          <small className="muted">Choisissez une échéance dans le trimestre courant ou un trimestre suivant de {year}.</small>
-        </form>
-      </section>
-      <section className="card">
-        <h2>Dites-le moi</h2>
-        <form onSubmit={talk} className="row">
-          <input
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Ajoute écrire l'article pour vendredi… ou : suis-je à jour ?"
-            aria-label="Message au majordome"
-          />
-          <button type="submit">Parler</button>
-        </form>
-        {reply && <p className="speech reply">{reply}</p>}
-      </section>
+        )}
 
-      <div className="grid">
-        <section className="card">
-          <h2>Projets</h2>
-          <ProjectCards
-            projects={projects}
-            tasks={selectedTasks}
-            selectedQuarter={selectedQuarter}
-            onSelectQuarter={(quarter) => setChosenQuarter(quarter === currentQuarter ? null : quarter)}
-            onImported={refresh}
-          />
-          <form onSubmit={addProject} className="project-create spaced">
-            <input
-              value={newProject}
-              onChange={(e) => setNewProject(e.target.value)}
-              placeholder="Nom du nouveau projet"
-              aria-label="Nom du projet"
-            />
-            <input
-              value={newProjectDescription}
-              onChange={(e) => setNewProjectDescription(e.target.value)}
-              placeholder="Description facultative"
-              aria-label="Description du nouveau projet"
-            />
-            <button type="submit" className="ghost">
-              Créer
-            </button>
-          </form>
-        </section>
+        {view === 'calendar' ? (
+          <section className="full-calendar">
+            <div className="cal-toolbar">
+              <div className="cal-nav">
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() =>
+                    setCursorDate(
+                      new Date(cursorDate.getFullYear(), cursorDate.getMonth() - 1, 1),
+                    )
+                  }
+                  aria-label="Mois précédent"
+                >
+                  ‹
+                </button>
+                <h2>
+                  {cursorDate.toLocaleDateString('fr-FR', {
+                    month: 'long',
+                    year: 'numeric',
+                  })}
+                </h2>
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={() =>
+                    setCursorDate(
+                      new Date(cursorDate.getFullYear(), cursorDate.getMonth() + 1, 1),
+                    )
+                  }
+                  aria-label="Mois suivant"
+                >
+                  ›
+                </button>
+              </div>
 
-        <section className="card">
-          <h2>Cette semaine</h2>
-          <WeekChart tasks={tasks} />
-        </section>
+              <small className="muted">
+                Flèches ← ↑ ↓ → · [Entrée] Ouvrir le jour · [N] Ajouter sur ce jour
+              </small>
 
-        <section className="card">
-          <h2>Calendrier</h2>
-          <Calendar tasks={tasks} />
-        </section>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setTaskDue(focusedDay)
+                  setModal('create_task')
+                }}
+              >
+                + Nouvel ouvrage [N]
+              </button>
+            </div>
 
-        <section className="card">
-          <h2>Ouvrages en cours</h2>
-          <label className="task-period">
-            <span>Période affichée</span>
-            <select
-              value={selectedQuarter}
-              onChange={(event) => {
-                const quarter = Number(event.target.value)
-                setChosenQuarter(quarter === currentQuarter ? null : quarter)
-              }}
-            >
-              {[1, 2, 3, 4].map((quarter) => (
-                <option key={quarter} value={quarter}>Trimestre {quarter} · {year}</option>
+            <div className="cal-weekdays">
+              {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((d) => (
+                <span key={d}>{d}</span>
               ))}
-            </select>
-          </label>
-          {active.length === 0 ? (
-            <p className="muted">Aucun ouvrage en attente pour cette période.</p>
-          ) : (
-            <ul className="tasks">
-              {active.map((task) => (
-                <li key={task.id}>
-                  {editingTaskId === task.id ? (
-                    <form
-                      className="task-edit-form"
-                      onSubmit={(event) => saveTask(event, task.id)}
+            </div>
+
+            <div className="cal-matrix">
+              {calCells.map((date, idx) => {
+                if (!date) return <div key={`empty-${idx}`} className="cal-cell empty" />
+                const k = dayKey(date)
+                const dayTasks = tasksByDay.get(k) ?? []
+                const isToday = k === today
+                const isFocused = k === focusedDay
+
+                return (
+                  <div
+                    key={k}
+                    className={`cal-cell${isToday ? ' today' : ''}${isFocused ? ' focused' : ''}`}
+                    onClick={() => {
+                      setFocusedDay(k)
+                      setSelectedDay(k)
+                      setView('table')
+                    }}
+                  >
+                    <div className="cal-cell-head">
+                      <span>{date.getDate()}</span>
+                      {dayTasks.length > 0 && <span className="badge">{dayTasks.length}</span>}
+                    </div>
+
+                    {dayTasks.slice(0, 3).map((t) => (
+                      <div
+                        key={t.id}
+                        className={`cal-pill prio-${t.priority}${isOverdue(t) ? ' late' : ''}`}
+                      >
+                        {t.title}
+                      </div>
+                    ))}
+                    {dayTasks.length > 3 && (
+                      <small className="muted">+{dayTasks.length - 3} autres...</small>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        ) : (
+          <section className="full-table-view">
+            <div className="table-toolbar">
+              <div className="table-filters">
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Rechercher un ouvrage ou projet... [/]"
+                />
+                {selectedDay && (
+                  <button type="button" className="ghost" onClick={() => setSelectedDay(null)}>
+                    Jour : {formatDate(selectedDay)} ×
+                  </button>
+                )}
+                <button type="button" onClick={() => setModal('create_task')}>
+                  + Ouvrage [N]
+                </button>
+              </div>
+
+              {deleteMode && (
+                <div className="delete-projects-bar">
+                  <span className="warn">Mode suppression projets :</span>
+                  {projects.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className="danger"
+                      onClick={() => void handleDeleteProject(p.id, p.name)}
                     >
-                      <label className="task-field task-title-field">
-                        <span>Intitulé</span>
-                        <input
-                          required
-                          value={editTitle}
-                          onChange={(event) => setEditTitle(event.target.value)}
-                        />
-                      </label>
-                      <label className="task-field">
-                        <span>Échéance</span>
-                        <input
-                          type="date"
-                          value={editDueDate}
-                          onChange={(event) => setEditDueDate(event.target.value)}
-                          required
-                          min={quarterDates.start}
-                          max={`${year}-12-31`}
-                        />
-                        <small>Choisissez une échéance dans l’année en cours, à partir de ce trimestre.</small>
-                      </label>
-                      <label className="task-field">
-                        <span>Priorité</span>
-                        <select
-                          value={editPriority}
-                          onChange={(event) => setEditPriority(Number(event.target.value))}
-                        >
-                          {PRIORITIES.map((label, value) => (
-                            <option key={label} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="task-field">
-                        <span>Projet</span>
-                        <select
-                          value={editProjectId}
-                          onChange={(event) => setEditProjectId(event.target.value)}
-                        >
-                          <option value="">Sans projet</option>
-                          {projects.map((project) => (
-                            <option key={project.id} value={project.id}>
-                              {project.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="task-edit-actions">
-                        <button type="submit">Enregistrer</button>
+                      Supprimer « {p.name} »
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="table-wrapper">
+              <table className="kido-table">
+                <thead>
+                  <tr>
+                    <th className="sortable" onClick={() => handleSort('title')}>
+                      Description{sortIndicator('title')}
+                    </th>
+                    <th className="sortable" onClick={() => handleSort('project')}>
+                      Projet{sortIndicator('project')}
+                    </th>
+                    <th className="sortable" onClick={() => handleSort('due_at')}>
+                      Échéance{sortIndicator('due_at')}
+                    </th>
+                    <th className="sortable" onClick={() => handleSort('priority')}>
+                      Priorité{sortIndicator('priority')}
+                    </th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedActiveTasks.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <strong>{t.title}</strong>
+                      </td>
+                      <td className="muted">{projectName(t.project_id)}</td>
+                      <td className={isOverdue(t) ? 'warn' : 'muted'}>{formatDate(t.due_at)}</td>
+                      <td>
                         <button
                           type="button"
-                          className="ghost"
-                          onClick={() => setEditingTaskId(null)}
+                          className={`prio-chip prio-${t.priority}`}
+                          onClick={() => void cyclePriority(t)}
                         >
-                          Fermer
+                          {PRIORITIES[t.priority]}
                         </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <>
-                      <div className="task-main">
-                        <strong>{task.title}</strong>
-                        <span className={`muted${isOverdue(task) ? ' warn' : ''}`}>
-                          {[
-                            projectName(task.project_id),
-                            formatDate(task.due_at),
-                            PRIORITIES[task.priority],
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </span>
-                      </div>
-                      <div className="task-controls">
-                        <div className="task-primary-actions">
+                      </td>
+                      <td>
+                        <div className="row-actions">
                           <button
                             type="button"
-                            onClick={() =>
-                              setStatus(
-                                task.id,
-                                task.status === 'todo' ? 'in_progress' : 'todo',
-                              )
-                            }
+                            className="ghost"
+                            onClick={() => void postponeOneDay(t)}
+                            title="Reporter d'un jour"
                           >
-                            {task.status === 'todo' ? 'Démarrer' : 'Remettre à faire'}
+                            +1j
                           </button>
                           <button
                             type="button"
                             className="ghost"
-                            onClick={() => setStatus(task.id, 'done')}
+                            onClick={() => void setStatus(t.id, 'done')}
                           >
                             Accompli
                           </button>
+                          <button
+                            type="button"
+                            className="danger"
+                            onClick={() => void deleteTask(t)}
+                            title="Supprimer"
+                          >
+                            Suppr
+                          </button>
                         </div>
-                        <details className="task-more-actions">
-                          <summary>Autres actions</summary>
-                          <div className="task-action-menu">
-                            <button
-                              type="button"
-                              className="ghost"
-                              onClick={() => editTask(task)}
-                            >
-                              Modifier
-                            </button>
-                            <button
-                              type="button"
-                              className="ghost"
-                              onClick={() => postponeTask(task)}
-                            >
-                              {task.due_at ? 'Reporter d’un jour' : 'Fixer à demain'}
-                            </button>
-                            <button
-                              type="button"
-                              className="ghost"
-                              onClick={() => setStatus(task.id, 'cancelled')}
-                            >
-                              Annuler l’ouvrage
-                            </button>
-                            <button
-                              type="button"
-                              className="danger"
-                              onClick={() => deleteTask(task)}
-                            >
-                              Supprimer définitivement
-                            </button>
-                          </div>
-                        </details>
-                      </div>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {completedTasks.length > 0 && (
-            <details className="task-archive">
-              <summary>Ouvrages accomplis ({completedTasks.length})</summary>
-              <ul className="tasks">
-                {completedTasks.map((task) => (
-                  <li key={task.id}>
-                    <div className="task-main">
-                      <strong>{task.title}</strong>
-                      <span className="muted">{formatDate(task.due_at)}</span>
-                    </div>
-                    <div className="task-controls">
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => setStatus(task.id, 'todo')}
-                      >
-                        Remettre à faire
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => deleteTask(task)}
-                      >
-                        Supprimer
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-          {cancelledTasks.length > 0 && (
-            <details className="task-archive">
-              <summary>Ouvrages annulés ({cancelledTasks.length})</summary>
-              <ul className="tasks">
-                {cancelledTasks.map((task) => (
-                  <li key={task.id}>
-                    <div className="task-main">
-                      <strong>{task.title}</strong>
-                      <span className="muted">{formatDate(task.due_at)}</span>
-                    </div>
-                    <div className="task-controls">
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() => setStatus(task.id, 'todo')}
-                      >
-                        Réactiver
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={() => deleteTask(task)}
-                      >
-                        Supprimer
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-      </div>
-
-      <div className="grid">
-        <section className="card">
-          <h2>Rappels</h2>
-          {settings && (
-            <div className="settings">
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={settings.night_notifications_enabled}
-                  onChange={(e) =>
-                    changeSettings({ night_notifications_enabled: e.target.checked })
-                  }
-                />
-                <span>Me rappeler aussi la nuit (22 h – 7 h)</span>
-              </label>
-              <label className="field">
-                <span>Au moins entre deux rappels</span>
-                <select
-                  value={settings.min_interval_minutes}
-                  onChange={(e) =>
-                    changeSettings({ min_interval_minutes: Number(e.target.value) })
-                  }
-                >
-                  {[15, 30, 60, 120, 240].map((minutes) => (
-                    <option key={minutes} value={minutes}>
-                      {minutes < 60 ? `${minutes} minutes` : `${minutes / 60} h`}
-                    </option>
+                      </td>
+                    </tr>
                   ))}
-                </select>
-              </label>
-              <p className="muted">
-                Je choisis moi-même le bon moment, sans jamais vous harceler.
-              </p>
+                </tbody>
+              </table>
             </div>
-          )}
-        </section>
+          </section>
+        )}
+      </main>
 
-        <section className="card">
-          <h2>Ma mémoire</h2>
-          {memories.length === 0 ? (
-            <p className="muted">
-              Rien encore. Dites-moi : « souviens-toi que… ».
-            </p>
-          ) : (
-            <ul className="tasks">
-              {memories.slice(0, 6).map((m) => (
-                <li key={m.id}>
-                  <span>{m.content}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      {/* BANDEAU BAS (10%) */}
+      <footer className="cockpit-bottom">
+        <div className="quick-keys">
+          <button
+            type="button"
+            className="key-btn"
+            onClick={() => setModal('create_project')}
+            title="Créer un projet [+]"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            className={`key-btn${deleteMode ? ' active-danger' : ''}`}
+            onClick={() => {
+              setDeleteMode((d) => !d)
+              setView('table')
+            }}
+            title="Supprimer un projet [-]"
+          >
+            -
+          </button>
+          <button
+            type="button"
+            className="key-btn"
+            onClick={() => setModal('ask_alfred')}
+            title="Questionner Alfred [?]"
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            className="key-btn"
+            onClick={() => {
+              setView('table')
+              setTimeout(() => searchInputRef.current?.focus(), 50)
+            }}
+            title="Rechercher [/]"
+          >
+            /
+          </button>
+        </div>
 
+        <div className="year-tabs">
+          <button
+            type="button"
+            className={selectedQuarter === 'all' ? '' : 'ghost'}
+            onClick={() => setSelectedQuarter('all')}
+          >
+            All
+          </button>
+          {[1, 2, 3, 4].map((q) => (
+            <button
+              key={q}
+              type="button"
+              className={selectedQuarter === q ? '' : 'ghost'}
+              onClick={() => setSelectedQuarter(q)}
+            >
+              An {q}
+            </button>
+          ))}
+        </div>
 
-    </main>
+        <form
+          className="quick-ask"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void sendToAlfred(message)
+          }}
+        >
+          <input
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="Ordre poli à Alfred (ex: « Alfred, ajoute... »)"
+          />
+          <button type="submit">Envoyer</button>
+        </form>
+      </footer>
+
+      {/* MODALES FLOTTANTES */}
+      {modal && (
+        <div className="modal-backdrop" onClick={() => setModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            {modal === 'create_project' && (
+              <form onSubmit={(e) => void handleCreateProject(e)} className="ask">
+                <strong className="gold-text">Nouveau Projet</strong>
+                <input
+                  autoFocus
+                  value={newProject}
+                  onChange={(e) => setNewProject(e.target.value)}
+                  placeholder="Nom du projet"
+                  required
+                />
+                <input
+                  value={newProjectDesc}
+                  onChange={(e) => setNewProjectDesc(e.target.value)}
+                  placeholder="Description (facultatif)"
+                />
+                <div className="modal-actions">
+                  <button type="button" className="ghost" onClick={() => setModal(null)}>
+                    Annuler [Échap]
+                  </button>
+                  <button type="submit">Créer le projet</button>
+                </div>
+              </form>
+            )}
+
+            {modal === 'create_task' && (
+              <form onSubmit={(e) => void handleCreateTask(e)} className="ask">
+                <strong className="gold-text">Consigner un ouvrage</strong>
+                <input
+                  autoFocus
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  placeholder="Intitulé de l'ouvrage"
+                  required
+                />
+                <div className="modal-grid-3">
+                  <input
+                    type="date"
+                    value={taskDue}
+                    onChange={(e) => setTaskDue(e.target.value)}
+                    min={quarterDates.start}
+                    max={`${year}-12-31`}
+                    required
+                  />
+                  <select
+                    value={taskPriority}
+                    onChange={(e) => setTaskPriority(Number(e.target.value))}
+                  >
+                    {PRIORITIES.map((label, val) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={taskProjectId}
+                    onChange={(e) => setTaskProjectId(e.target.value)}
+                  >
+                    <option value="">Sans projet</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="modal-actions">
+                  <button type="button" className="ghost" onClick={() => setModal(null)}>
+                    Annuler [Échap]
+                  </button>
+                  <button type="submit">Consigner</button>
+                </div>
+              </form>
+            )}
+
+            {modal === 'ask_alfred' && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void sendToAlfred(message)
+                  setModal(null)
+                }}
+                className="ask"
+              >
+                <strong className="gold-text">Consulter Alfred (Kognitara)</strong>
+                <small className="muted">
+                  Raccourcis : [Tab] Vue · [←↑↓→] Jours · [Entrée] Ouvrir · [+] Projet · [-] Suppr ·
+                  [/] Chercher · [N] Ouvrage
+                </small>
+                <input
+                  ref={alfredInputRef}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Veuillez m'indiquer mes priorités, Alfred..."
+                />
+                <div className="modal-actions">
+                  <button type="button" className="ghost" onClick={() => setModal(null)}>
+                    Fermer
+                  </button>
+                  <button type="submit">Demander</button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
-
-export default App
