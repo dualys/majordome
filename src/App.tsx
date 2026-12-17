@@ -900,7 +900,7 @@ export default function App() {
 
             {modal === 'create_task' && (
               <form onSubmit={(e: React.SubmitEvent) => void handleCreateTask(e)} className="ask">
-                <strong className="gold-text">Log a task</strong>
+                <strong className="gold-text">Add a task</strong>
                 <input
                   autoFocus
                   value={taskTitle}
@@ -943,7 +943,7 @@ export default function App() {
                   <button type="button" className="ghost" onClick={() => setModal(null)}>
                     Cancel [Esc]
                   </button>
-                  <button type="submit">Log</button>
+                  <button type="submit">Create</button>
                 </div>
               </form>
             )}
