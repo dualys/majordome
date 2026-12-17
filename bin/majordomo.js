@@ -6,5 +6,7 @@ import { createServer } from 'vite'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const server = await createServer({ root })
 
-await server.listen()
-server.printUrls()
+await server.listen().then(() => {
+    server.printUrls()
+    server.openBrowser()
+})

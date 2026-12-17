@@ -1,13 +1,15 @@
 [Unit]
 Description=The majordome
-After=network.target intendant.service
+After=network-online.target intendant.service
 Wants=network-online.target
 
 [Service]
-Restart=always
 Type=simple
-ExecStart=majordomo
-Environment=MAJORDOMO_API_URL = "http://127.0.0.1:1914"
+User=ki
+Restart=always
+RestartSec=3
+ExecStart=/usr/bin/majordomo
+Environment="MAJORDOMO_API_URL=http://127.0.0.1:1914"
 
 [Install]
 WantedBy=multi-user.target
