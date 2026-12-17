@@ -8,7 +8,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: process.env.MAJORDOME_API_URL || 'http://127.0.0.1:1914',
+        target: process.env.MAJORDOMO_API_URL || 'http://127.0.0.1:1914',
         changeOrigin: true,
       },
     },

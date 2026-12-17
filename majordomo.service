@@ -6,8 +6,8 @@ Wants=network-online.target
 [Service]
 Restart=always
 Type=simple
-ExecStart=majordome
-Environment=
+ExecStart=majordomo
+Environment=MAJORDOMO_API_URL = "http://127.0.0.1:1914"
 
 [Install]
 WantedBy=multi-user.target

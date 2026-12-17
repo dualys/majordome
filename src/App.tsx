@@ -104,82 +104,6 @@ export default function App() {
     void refresh()
   }, [refresh, today])
 
-  const sendToAlfred = useCallback(
-    async (text: string) => {
-      if (!text.trim()) return
-      try {
-        const answer = await api<{ reply: string }>('/assistant/message', {
-          method: 'POST',
-          body: JSON.stringify({ message: text }),
-        })
-        setReply(answer.reply)
-        setMessage('')
-        await refresh()
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Communication error with Kognitara.')
-      }
-    },
-    [refresh],
-  )
-
-  // Écoute vocale continue ("Veille Alfred")
-  const toggleVoiceWatch = useCallback(() => {
-    if (voiceActiveRef.current) {
-      voiceActiveRef.current = false
-      setVoiceActive(false)
-      recognitionRef.current?.stop()
-      return
-    }
-
-    const SpeechRecognition =
-      (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any })
-        .SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition
-
-    if (!SpeechRecognition) {
-      setError('Voice recognition is not supported by this browser.')
-      return
-    }
-
-    const recognition = new SpeechRecognition()
-    recognition.lang = 'fr-FR'
-    recognition.continuous = true
-    recognition.interimResults = false
-
-    recognition.onstart = () => {
-      voiceActiveRef.current = true
-      setVoiceActive(true)
-    }
-
-    recognition.onend = () => {
-      if (voiceActiveRef.current) {
-        try {
-          recognition.start()
-        } catch {
-          setVoiceActive(false)
-        }
-      } else {
-        setVoiceActive(false)
-      }
-    }
-
-    recognition.onerror = (event: any) => {
-      if (event.error === 'not-allowed') {
-        voiceActiveRef.current = false
-        setVoiceActive(false)
-        setError('Microphone access denied.')
-      }
-    }
-
-    recognition.onresult = (event: any) => {
-      const last = event.results[event.results.length - 1]
-      const transcript: string = last[0].transcript.trim()
-      if (transcript.toLowerCase().includes('alfred')) {
-        void sendToAlfred(transcript)
-      }
-    }
-  }, [sendToAlfred])
-
   // Raccourcis clavier globaux + Navigation calendrier aux flèches
   useEffect(() => {
     function moveFocusedDay(deltaDays: number) {
@@ -422,7 +346,7 @@ export default function App() {
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = 'fr-FR'
     utterance.rate = 0.98
-    utterance.pitch = 0.88 // Voix légèrement plus grave, façon majordome
+    utterance.pitch = 0.88
 
     const voices = window.speechSynthesis.getVoices()
     const frVoice =
@@ -435,6 +359,95 @@ export default function App() {
     utterance.onerror = () => setIsSpeaking(false)
     window.speechSynthesis.speak(utterance)
   }, [])
+
+  const sendToAlfred = useCallback(
+    async (text: string) => {
+      if (!text.trim()) return
+      setChatHistory((h) => [...h.slice(-6), { from: 'you', text: text.trim() }])
+      try {
+        const answer = await api<{ reply: string }>('/assistant/message', {
+          method: 'POST',
+          body: JSON.stringify({ message: text }),
+        })
+        setReply(answer.reply)
+        setChatHistory((h) => [...h.slice(-6), { from: 'alfred', text: answer.reply }])
+        setMessage('')
+        if (autoSpeak) speakText(answer.reply)
+        await refresh()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Communication error with Kognitara.')
+      }
+    },
+    [autoSpeak, refresh, speakText],
+  )
+
+  // Écoute vocale continue ("Veille Alfred")
+  const toggleVoiceWatch = useCallback(() => {
+    if (voiceActiveRef.current) {
+      voiceActiveRef.current = false
+      setVoiceActive(false)
+      setLiveTranscript('')
+      recognitionRef.current?.stop()
+      return
+    }
+
+    const SpeechRecognition =
+      (window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition
+
+    if (!SpeechRecognition) {
+      setError('Voice recognition is not supported by this browser.')
+      return
+    }
+
+    const recognition = new SpeechRecognition()
+    recognition.lang = 'fr-FR'
+    recognition.continuous = true
+    recognition.interimResults = true
+
+    recognition.onstart = () => {
+      voiceActiveRef.current = true
+      setVoiceActive(true)
+    }
+
+    recognition.onend = () => {
+      if (voiceActiveRef.current) {
+        try {
+          recognition.start()
+        } catch {
+          setVoiceActive(false)
+        }
+      } else {
+        setVoiceActive(false)
+        setLiveTranscript('')
+      }
+    }
+
+    recognition.onerror = (event: any) => {
+      if (event.error === 'not-allowed') {
+        voiceActiveRef.current = false
+        setVoiceActive(false)
+        setError('Microphone access denied.')
+      }
+    }
+
+    recognition.onresult = (event: any) => {
+      const last = event.results[event.results.length - 1]
+      const transcript: string = last[0].transcript.trim()
+      setLiveTranscript(transcript)
+
+      if (last.isFinal) {
+        setLiveTranscript('')
+        if (transcript.toLowerCase().includes('alfred')) {
+          void sendToAlfred(transcript)
+        }
+      }
+    }
+
+    recognitionRef.current = recognition
+    recognition.start()
+  }, [sendToAlfred])
 
   const sortIndicator = (field: SortField) =>
     sortField === field ? (sortAsc ? ' ▲' : ' ▼') : ''
