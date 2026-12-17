@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type FormEvent,
+  type SubmitEvent,
 } from 'react'
 import './App.css'
 import {
@@ -273,7 +273,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [focusedDay, modal, view])
 
-  async function handleCreateProject(e: FormEvent) {
+  async function handleCreateProject(e: SubmitEvent) {
     e.preventDefault()
     if (!newProject.trim()) return
     await api('/projects', {
@@ -293,7 +293,7 @@ export default function App() {
     await refresh()
   }
 
-  async function handleCreateTask(e: FormEvent) {
+  async function handleCreateTask(e: SubmitEvent) {
     e.preventDefault()
     if (!taskTitle.trim()) return
     await api('/tasks', {
