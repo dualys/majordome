@@ -8,5 +8,7 @@ const server = await createServer({ root })
 
 await server.listen().then(() => {
     server.printUrls()
-    server.openBrowser()
+    if (process.env.OPEN_BROWSER !== 'false') {
+        server.openBrowser()
+    }
 })
