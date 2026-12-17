@@ -8,6 +8,7 @@ export type Task = {
   priority: number
   due_at: string | null
   completed_at: string | null
+  urgent: boolean
 }
 
 export type Project = {

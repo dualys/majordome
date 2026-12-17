@@ -398,20 +398,37 @@ button.danger {
 }
 
 .alfred-bar {
-  padding: 0.45rem 0.9rem;
-  background: rgb(212 175 55 / 10%);
+  padding: 0.5rem 0.9rem;
+  background: rgb(56 189 248 / 8%);
   border: 1px solid var(--gold-dim);
   border-radius: 10px;
   font-family: var(--display);
-  font-size: 1rem;
-  line-height: 1.35;
-  max-height: 3.4rem;
-  overflow-y: auto;
+  font-size: 1.05rem;
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 1rem;
 }
+
+.alfred-msg {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alfred-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
+.alfred-actions button {
+  font-family: var(--ui);
+  font-size: 0.8rem;
+  padding: 0.3rem 0.65rem;
+}
+
 
 .cal-cell.focused {
   outline: 2px solid var(--gold);

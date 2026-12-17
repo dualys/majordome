@@ -72,6 +72,8 @@ export default function App() {
   const [message, setMessage] = useState('')
   const [reply, setReply] = useState<string | null>(null)
   const [voiceActive, setVoiceActive] = useState(false)
+  const [onlyUrgent, setOnlyUrgent] = useState(false)
+  const [isSpeaking, setIsSpeaking] = useState(false)
 
   const searchInputRef = useRef<HTMLInputElement>(null)
   const alfredInputRef = useRef<HTMLInputElement>(null)
@@ -176,6 +178,22 @@ export default function App() {
     recognitionRef.current = recognition
     recognition.start()
   }, [sendToAlfred])
+  const speakText = useCallback((text: string) => {
+    if (!('speechSynthesis' in window)) return
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel()
+      setIsSpeaking(false)
+      return
+    }
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'fr-FR'
+    utterance.rate = 1.02
+    utterance.pitch = 0.95
+    utterance.onstart = () => setIsSpeaking(true)
+    utterance.onend = () => setIsSpeaking(false)
+    utterance.onerror = () => setIsSpeaking(false)
+    window.speechSynthesis.speak(utterance)
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -198,6 +216,7 @@ export default function App() {
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
 
       if (e.key === 'Escape') {
+        setOnlyUrgent(false)
         setModal(null)
         setDeleteMode(false)
         setSelectedDay(null)
@@ -345,6 +364,9 @@ export default function App() {
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
+      if (onlyUrgent && t.priority < 2 && !isOverdue(t)) {
+        return false
+      }
       if (selectedQuarter !== 'all' && !taskInQuarter(t, year, selectedQuarter, currentQuarter)) {
         return false
       }
@@ -362,6 +384,21 @@ export default function App() {
       return true
     })
   }, [tasks, selectedQuarter, year, currentQuarter, selectedProjectId, selectedDay, searchQuery, projects])
+  const activeTasks = tasks.filter(isActive)
+  const urgentTasks = activeTasks.filter((t) => t.priority >= 2 || isOverdue(t))
+  const overdueCount = activeTasks.filter((t) => isOverdue(t)).length
+
+  const smartAdvice = useMemo(() => {
+    if (reply) return reply
+    if (overdueCount > 0) {
+      return `Messire, vous avez ${overdueCount} ouvrage(s) en retard et ${urgentTasks.length} priorité(s) haute(s) à traiter.`
+    }
+    if (urgentTasks.length > 0) {
+      return `Bien le bonjour, messire. ${urgentTasks.length} ouvrage(s) prioritaires méritent votre attention aujourd'hui.`
+    }
+    if (briefing?.text) return briefing.text
+    return 'Tout est en ordre sur vos registres, messire.'
+  }, [reply, overdueCount, urgentTasks.length, briefing])
 
   const sortedActiveTasks = useMemo(() => {
     return [...filteredTasks.filter(isActive)].sort((a, b) => {
@@ -469,14 +506,41 @@ export default function App() {
 
         {(reply || briefing?.text) && (
           <div className="alfred-bar">
-            <span>
-              <strong className="gold-text">Alfred :</strong> {reply ?? briefing?.text}
-            </span>
-            {reply && (
-              <button type="button" className="ghost" onClick={() => setReply(null)}>
-                ×
+            <div className="alfred-msg">
+              <strong className="gold-text">Alfred :</strong> <span>{smartAdvice}</span>
+            </div>
+
+            <div className="alfred-actions">
+              {urgentTasks.length > 0 && (
+                <button
+                  type="button"
+                  className={onlyUrgent ? 'danger' : 'ghost'}
+                  onClick={() => {
+                    setOnlyUrgent((u) => !u)
+                    setView('table')
+                  }}
+                >
+                  {onlyUrgent
+                    ? 'Afficher tout'
+                    : `Filtrer les urgences (${urgentTasks.length})`}
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => speakText(smartAdvice)}
+                title="Écouter le conseil d'Alfred"
+              >
+                {isSpeaking ? '⏹ Stop' : '🔊 Écouter'}
               </button>
-            )}
+
+              {reply && (
+                <button type="button" className="ghost" onClick={() => setReply(null)}>
+                  ×
+                </button>
+              )}
+            </div>
           </div>
         )}
 
