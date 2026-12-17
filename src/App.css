@@ -398,22 +398,84 @@ button.danger {
 }
 
 .alfred-bar {
+  position: relative;
   padding: 0.5rem 0.9rem;
   background: rgb(56 189 248 / 8%);
   border: 1px solid var(--gold-dim);
   border-radius: 10px;
   font-family: var(--display);
-  font-size: 1.05rem;
+  font-size: 1.08rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.alfred-bar.speaking {
+  border-color: var(--gold);
+  box-shadow: 0 0 18px rgb(56 189 248 / 25%);
 }
 
 .alfred-msg {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.alfred-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--gold);
+  flex-shrink: 0;
+}
+
+.alfred-dot.listening {
+  background: var(--crimson);
+  box-shadow: 0 0 8px var(--crimson);
+}
+
+.alfred-drawer {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--panel);
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  z-index: 40;
+  box-shadow: 0 16px 40px rgb(0 0 0 / 75%);
+  font-family: var(--ui);
+  font-size: 0.92rem;
+}
+
+.alfred-full-reply {
+  margin: 0 0 0.75rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.alfred-history {
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+  display: grid;
+  gap: 0.35rem;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.hist-line.alfred {
+  color: var(--gold);
+}
+
+.hist-line.vous {
+  color: var(--muted);
 }
 
 .alfred-actions {

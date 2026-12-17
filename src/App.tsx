@@ -74,6 +74,10 @@ export default function App() {
   const [voiceActive, setVoiceActive] = useState(false)
   const [onlyUrgent, setOnlyUrgent] = useState(false)
   const [isSpeaking, setIsSpeaking] = useState(false)
+  const [autoSpeak, setAutoSpeak] = useState(true)
+  const [liveTranscript, setLiveTranscript] = useState('')
+  const [chatExpanded, setChatExpanded] = useState(false)
+  const [chatHistory, setChatHistory] = useState<{ from: 'you' | 'alfred'; text: string }[]>([])
 
   const searchInputRef = useRef<HTMLInputElement>(null)
   const alfredInputRef = useRef<HTMLInputElement>(null)
@@ -92,7 +96,7 @@ export default function App() {
       setProjects(p)
       setError(null)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Alfred est injoignable.')
+      setError(e instanceof Error ? e.message : 'Alfred is unreachable.')
     }
   }, [])
 
@@ -112,7 +116,7 @@ export default function App() {
         setMessage('')
         await refresh()
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Erreur de communication avec Kognitara.')
+        setError(e instanceof Error ? e.message : 'Communication error with Kognitara.')
       }
     },
     [refresh],
@@ -133,7 +137,7 @@ export default function App() {
       (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition
 
     if (!SpeechRecognition) {
-      setError('La reconnaissance vocale n’est pas supportée par ce navigateur.')
+      setError('Voice recognition is not supported by this browser.')
       return
     }
 
@@ -163,7 +167,7 @@ export default function App() {
       if (event.error === 'not-allowed') {
         voiceActiveRef.current = false
         setVoiceActive(false)
-        setError('Accès au microphone refusé.')
+        setError('Microphone access denied.')
       }
     }
 
@@ -174,33 +178,7 @@ export default function App() {
         void sendToAlfred(transcript)
       }
     }
-
-    recognitionRef.current = recognition
-    recognition.start()
   }, [sendToAlfred])
-  const speakText = useCallback((text: string) => {
-    if (!('speechSynthesis' in window)) return
-    if (window.speechSynthesis.speaking) {
-      window.speechSynthesis.cancel()
-      setIsSpeaking(false)
-      return
-    }
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = 'fr-FR'
-    utterance.rate = 1.02
-    utterance.pitch = 0.95
-    utterance.onstart = () => setIsSpeaking(true)
-    utterance.onend = () => setIsSpeaking(false)
-    utterance.onerror = () => setIsSpeaking(false)
-    window.speechSynthesis.speak(utterance)
-  }, [])
-
-  useEffect(() => {
-    return () => {
-      voiceActiveRef.current = false
-      recognitionRef.current?.stop()
-    }
-  }, [])
 
   // Raccourcis clavier globaux + Navigation calendrier aux flèches
   useEffect(() => {
@@ -268,7 +246,6 @@ export default function App() {
         }
       }
     }
-
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [focusedDay, modal, view])
@@ -287,7 +264,7 @@ export default function App() {
   }
 
   async function handleDeleteProject(id: number, name: string) {
-    if (!window.confirm(`Supprimer le projet « ${name} » ?`)) return
+    if (!window.confirm(`delete the project « ${name} » ?`)) return
     await api(`/projects/${id}`, { method: 'DELETE' })
     if (selectedProjectId === id) setSelectedProjectId('all')
     await refresh()
@@ -339,7 +316,7 @@ export default function App() {
   }
 
   async function deleteTask(task: Task) {
-    if (!window.confirm(`Supprimer « ${task.title} » ?`)) return
+    if (!window.confirm(`delete the task « ${task.title} » ?`)) return
     await api(`/tasks/${task.id}`, { method: 'DELETE' })
     await refresh()
   }
@@ -391,13 +368,13 @@ export default function App() {
   const smartAdvice = useMemo(() => {
     if (reply) return reply
     if (overdueCount > 0) {
-      return `Messire, vous avez ${overdueCount} ouvrage(s) en retard et ${urgentTasks.length} priorité(s) haute(s) à traiter.`
+      return `my lord, you have ${overdueCount} overdue task(s) and ${urgentTasks.length} high-priority task(s) to address.`
     }
     if (urgentTasks.length > 0) {
-      return `Bien le bonjour, messire. ${urgentTasks.length} ouvrage(s) prioritaires méritent votre attention aujourd'hui.`
+      return `Good day, sir. ${urgentTasks.length} high-priority task(s) require your attention today.`
     }
     if (briefing?.text) return briefing.text
-    return 'Tout est en ordre sur vos registres, messire.'
+    return 'all is in order on your records, sir.'
   }, [reply, overdueCount, urgentTasks.length, briefing])
 
   const sortedActiveTasks = useMemo(() => {
@@ -438,6 +415,26 @@ export default function App() {
       (_, i) => new Date(cursorDate.getFullYear(), cursorDate.getMonth(), i + 1),
     ),
   ]
+  const speakText = useCallback((text: string) => {
+    if (!('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'fr-FR'
+    utterance.rate = 0.98
+    utterance.pitch = 0.88 // Voix légèrement plus grave, façon majordome
+
+    const voices = window.speechSynthesis.getVoices()
+    const frVoice =
+      voices.find((v) => v.lang.startsWith('fr') && /thomas|henri|paul|nicolas|male/i.test(v.name)) ||
+      voices.find((v) => v.lang.startsWith('fr'))
+    if (frVoice) utterance.voice = frVoice
+
+    utterance.onstart = () => setIsSpeaking(true)
+    utterance.onend = () => setIsSpeaking(false)
+    utterance.onerror = () => setIsSpeaking(false)
+    window.speechSynthesis.speak(utterance)
+  }, [])
 
   const sortIndicator = (field: SortField) =>
     sortField === field ? (sortAsc ? ' ▲' : ' ▼') : ''
@@ -482,16 +479,16 @@ export default function App() {
             onClick={() => setView((v) => (v === 'calendar' ? 'table' : 'calendar'))}
             title="Raccourci : Tab"
           >
-            {view === 'calendar' ? 'Vue Tableau [Tab]' : 'Vue Calendrier [Tab]'}
+            {view === 'calendar' ? 'Array view [Tab]' : 'Calendar view [Tab]'}
           </button>
 
           <button
             type="button"
             className={voiceActive ? 'danger' : ''}
             onClick={toggleVoiceWatch}
-            title="Activer la veille vocale continue (dites « Alfred... »)"
+            title="Activate continuous voice watch (say « Alfred... »)"
           >
-            {voiceActive ? '🎙️ Veille active' : '🎙️ Speak'}
+            {voiceActive ? '🎙️ Active listening' : '🎙️ Speak'}
           </button>
         </div>
       </header>
@@ -505,9 +502,19 @@ export default function App() {
         )}
 
         {(reply || briefing?.text) && (
-          <div className="alfred-bar">
-            <div className="alfred-msg">
-              <strong className="gold-text">Alfred :</strong> <span>{smartAdvice}</span>
+          <div className={`alfred-bar${isSpeaking ? ' speaking' : ''}`}>
+            <div
+              className="alfred-msg"
+              onClick={() => setChatExpanded((e) => !e)}
+              title="Click to expand / collapse the full reply"
+            >
+              <span className={`alfred-dot${voiceActive ? ' listening' : ''}`} />
+              <strong className="gold-text">Alfred :</strong>{' '}
+              {liveTranscript ? (
+                <em className="muted">« {liveTranscript}... »</em>
+              ) : (
+                <span>{smartAdvice}</span>
+              )}
             </div>
 
             <div className="alfred-actions">
@@ -520,27 +527,60 @@ export default function App() {
                     setView('table')
                   }}
                 >
-                  {onlyUrgent
-                    ? 'Afficher tout'
-                    : `Filtrer les urgences (${urgentTasks.length})`}
+                  {onlyUrgent ? 'Show all' : `Urgences (${urgentTasks.length})`}
                 </button>
               )}
 
               <button
                 type="button"
                 className="ghost"
-                onClick={() => speakText(smartAdvice)}
-                title="Écouter le conseil d'Alfred"
+                onClick={() => {
+                  if (isSpeaking) {
+                    window.speechSynthesis.cancel()
+                    setIsSpeaking(false)
+                  } else {
+                    setIsSpeaking(true)
+                    speakText(smartAdvice)
+                  }
+                }}
+                title="Read aloud the message"
               >
-                {isSpeaking ? '⏹ Stop' : '🔊 Écouter'}
+                {isSpeaking ? '⏹ Stop' : '🔊 Read'}
               </button>
 
-              {reply && (
-                <button type="button" className="ghost" onClick={() => setReply(null)}>
-                  ×
-                </button>
-              )}
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setAutoSpeak((a) => !a)}
+                title="Enable/disable automatic voice reply"
+              >
+                {autoSpeak ? '🗣️ Voice ON' : '🔇 Voice OFF'}
+              </button>
+
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => setChatExpanded((e) => !e)}
+                title="Show all text / history"
+              >
+                {chatExpanded ? '▲' : '▼'}
+              </button>
             </div>
+
+            {chatExpanded && (
+              <div className="alfred-drawer">
+                <p className="alfred-full-reply">{smartAdvice}</p>
+                {chatHistory.length > 0 && (
+                  <div className="alfred-history">
+                    {chatHistory.map((item, i) => (
+                      <div key={i} className={`hist-line ${item.from}`}>
+                        <strong>{item.from === 'alfred' ? 'Alfred :' : 'You :'}</strong> {item.text}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -556,7 +596,7 @@ export default function App() {
                       new Date(cursorDate.getFullYear(), cursorDate.getMonth() - 1, 1),
                     )
                   }
-                  aria-label="Mois précédent"
+                  aria-label="Previous month"
                 >
                   ‹
                 </button>
@@ -574,14 +614,14 @@ export default function App() {
                       new Date(cursorDate.getFullYear(), cursorDate.getMonth() + 1, 1),
                     )
                   }
-                  aria-label="Mois suivant"
+                  aria-label="Next month"
                 >
                   ›
                 </button>
               </div>
 
               <small className="muted">
-                Flèches ← ↑ ↓ → · [Entrée] Ouvrir le jour · [N] Ajouter sur ce jour
+                Flèches ← ↑ ↓ → · [Enter] Open the day · [N] Add on this day
               </small>
 
               <button
@@ -592,12 +632,12 @@ export default function App() {
                   setModal('create_task')
                 }}
               >
-                + Nouvel ouvrage [N]
+                + New task [N]
               </button>
             </div>
 
             <div className="cal-weekdays">
-              {['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map((d) => (
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
                 <span key={d}>{d}</span>
               ))}
             </div>
@@ -634,7 +674,7 @@ export default function App() {
                       </div>
                     ))}
                     {dayTasks.length > 3 && (
-                      <small className="muted">+{dayTasks.length - 3} autres...</small>
+                      <small className="muted">+{dayTasks.length - 3} Others...</small>
                     )}
                   </div>
                 )
@@ -650,21 +690,21 @@ export default function App() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Rechercher un ouvrage ou projet... [/]"
+                  placeholder="Search for a task or project... [/]"
                 />
                 {selectedDay && (
                   <button type="button" className="ghost" onClick={() => setSelectedDay(null)}>
-                    Jour : {formatDate(selectedDay)} ×
+                    Day : {formatDate(selectedDay)} ×
                   </button>
                 )}
                 <button type="button" onClick={() => setModal('create_task')}>
-                  + Ouvrage [N]
+                  + Task [N]
                 </button>
               </div>
 
               {deleteMode && (
                 <div className="delete-projects-bar">
-                  <span className="warn">Mode suppression projets :</span>
+                  <span className="warn">Delete projects mode :</span>
                   {projects.map((p) => (
                     <button
                       key={p.id}
@@ -672,7 +712,7 @@ export default function App() {
                       className="danger"
                       onClick={() => void handleDeleteProject(p.id, p.name)}
                     >
-                      Supprimer « {p.name} »
+                      Delete « {p.name} »
                     </button>
                   ))}
                 </div>
@@ -687,13 +727,13 @@ export default function App() {
                       Description{sortIndicator('title')}
                     </th>
                     <th className="sortable" onClick={() => handleSort('project')}>
-                      Projet{sortIndicator('project')}
+                      Project{sortIndicator('project')}
                     </th>
                     <th className="sortable" onClick={() => handleSort('due_at')}>
-                      Échéance{sortIndicator('due_at')}
+                      Due date{sortIndicator('due_at')}
                     </th>
                     <th className="sortable" onClick={() => handleSort('priority')}>
-                      Priorité{sortIndicator('priority')}
+                      Priority{sortIndicator('priority')}
                     </th>
                     <th>Actions</th>
                   </tr>
@@ -721,7 +761,7 @@ export default function App() {
                             type="button"
                             className="ghost"
                             onClick={() => void postponeOneDay(t)}
-                            title="Reporter d'un jour"
+                            title="Postpone one day"
                           >
                             +1j
                           </button>
@@ -730,15 +770,15 @@ export default function App() {
                             className="ghost"
                             onClick={() => void setStatus(t.id, 'done')}
                           >
-                            Accompli
+                            Done
                           </button>
                           <button
                             type="button"
                             className="danger"
                             onClick={() => void deleteTask(t)}
-                            title="Supprimer"
+                            title="Delete"
                           >
-                            Suppr
+                            Delete
                           </button>
                         </div>
                       </td>
@@ -758,7 +798,7 @@ export default function App() {
             type="button"
             className="key-btn"
             onClick={() => setModal('create_project')}
-            title="Créer un projet [+]"
+            title="Create a project [+]"
           >
             +
           </button>
@@ -769,7 +809,7 @@ export default function App() {
               setDeleteMode((d) => !d)
               setView('table')
             }}
-            title="Supprimer un projet [-]"
+            title="Delete a project [-]"
           >
             -
           </button>
@@ -777,7 +817,7 @@ export default function App() {
             type="button"
             className="key-btn"
             onClick={() => setModal('ask_alfred')}
-            title="Questionner Alfred [?]"
+            title="Ask Alfred [?]"
           >
             ?
           </button>
@@ -788,7 +828,7 @@ export default function App() {
               setView('table')
               setTimeout(() => searchInputRef.current?.focus(), 50)
             }}
-            title="Rechercher [/]"
+            title="Search [/]"
           >
             /
           </button>
@@ -809,7 +849,7 @@ export default function App() {
               className={selectedQuarter === q ? '' : 'ghost'}
               onClick={() => setSelectedQuarter(q)}
             >
-              An {q}
+              Year {q}
             </button>
           ))}
         </div>
@@ -836,7 +876,7 @@ export default function App() {
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             {modal === 'create_project' && (
               <form onSubmit={(e) => void handleCreateProject(e)} className="ask">
-                <strong className="gold-text">Nouveau Projet</strong>
+                <strong className="gold-text">New Project</strong>
                 <input
                   autoFocus
                   value={newProject}
@@ -851,7 +891,7 @@ export default function App() {
                 />
                 <div className="modal-actions">
                   <button type="button" className="ghost" onClick={() => setModal(null)}>
-                    Annuler [Échap]
+                    Cancel [Esc]
                   </button>
                   <button type="submit">Créer le projet</button>
                 </div>
@@ -859,13 +899,13 @@ export default function App() {
             )}
 
             {modal === 'create_task' && (
-              <form onSubmit={(e) => void handleCreateTask(e)} className="ask">
-                <strong className="gold-text">Consigner un ouvrage</strong>
+              <form onSubmit={(e: React.SubmitEvent) => void handleCreateTask(e)} className="ask">
+                <strong className="gold-text">Log a task</strong>
                 <input
                   autoFocus
                   value={taskTitle}
                   onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="Intitulé de l'ouvrage"
+                  placeholder="Task title"
                   required
                 />
                 <div className="modal-grid-3">
@@ -901,9 +941,9 @@ export default function App() {
                 </div>
                 <div className="modal-actions">
                   <button type="button" className="ghost" onClick={() => setModal(null)}>
-                    Annuler [Échap]
+                    Cancel [Esc]
                   </button>
-                  <button type="submit">Consigner</button>
+                  <button type="submit">Log</button>
                 </div>
               </form>
             )}
@@ -917,22 +957,22 @@ export default function App() {
                 }}
                 className="ask"
               >
-                <strong className="gold-text">Consulter Alfred (Kognitara)</strong>
+                <strong className="gold-text">Ask Alfred (Kognitara)</strong>
                 <small className="muted">
-                  Raccourcis : [Tab] Vue · [←↑↓→] Jours · [Entrée] Ouvrir · [+] Projet · [-] Suppr ·
-                  [/] Chercher · [N] Ouvrage
+                  Shortcuts: [Tab] View · [←↑↓→] Days · [Enter] Open · [+] Project · [-] Delete ·
+                  [/] Search · [N] Task
                 </small>
                 <input
                   ref={alfredInputRef}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Veuillez m'indiquer mes priorités, Alfred..."
+                  placeholder="Please tell me my priorities, Alfred..."
                 />
                 <div className="modal-actions">
                   <button type="button" className="ghost" onClick={() => setModal(null)}>
-                    Fermer
+                    Close
                   </button>
-                  <button type="submit">Demander</button>
+                  <button type="submit">Ask</button>
                 </div>
               </form>
             )}
